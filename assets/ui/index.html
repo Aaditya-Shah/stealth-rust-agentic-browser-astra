@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Aster</title>
+<link rel="icon" href="./logo.svg">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<!-- Icon sprite: all icons are hand-drawn 20x20 strokes -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M12.5 4.5 7 10l5.5 5.5"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 20 20"><path d="M7.5 4.5 13 10l-5.5 5.5"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 20 20"><path d="M15.6 10.4a5.6 5.6 0 1 1-1.9-4.6"/><path d="M14.6 2.9v3.4h-3.4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 20 20"><path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 20 20"><rect x="5" y="8.6" width="10" height="8" rx="2.2"/><path d="M7.3 8.6V6.8a2.7 2.7 0 0 1 5.4 0v1.8"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.8"/><path d="M10 6.6v4.2M10 13.4v.1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.6 4.4 4.9v4.6c0 3.6 2.4 6.2 5.6 7.8 3.2-1.6 5.6-4.2 5.6-7.8V4.9z"/><path d="m7.5 10 1.8 1.8 3.3-3.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 20 20"><path d="M10 3.1l2.1 4.3 4.7.65-3.4 3.3.8 4.7L10 13.8l-4.2 2.25.8-4.7-3.4-3.3 4.7-.65z"/></symbol>
+    <symbol id="i-reader" viewBox="0 0 20 20"><path d="M3.5 5.2c2.3-.9 4.5-.7 6.5.8 2-1.5 4.2-1.7 6.5-.8v10c-2.3-.9-4.5-.7-6.5.8-2-1.5-4.2-1.7-6.5-.8z"/><path d="M10 6v10"/></symbol>
+    <symbol id="i-more" viewBox="0 0 20 20"><g fill="currentColor" stroke="none"><circle cx="4.8" cy="10" r="1.45"/><circle cx="10" cy="10" r="1.45"/><circle cx="15.2" cy="10" r="1.45"/></g></symbol>
+    <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4.5 10h11"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 20 20"><rect x="2.8" y="4" width="14.4" height="12" rx="2.8"/><path d="M8 4v12"/><path d="M4.9 7h1.2M4.9 9.3h1.2"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M15.6 12.3A6.1 6.1 0 0 1 7.7 4.4a6.1 6.1 0 1 0 7.9 7.9z"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3.8 8h2.6L10 5v10l-3.6-3H3.8z"/><path d="M13 7.6a3.4 3.4 0 0 1 0 4.8M15.1 5.6a6.3 6.3 0 0 1 0 8.8"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 20 20"><path d="M3.8 8h2.6L10 5v10l-3.6-3H3.8z"/><path d="m13 8 4 4M17 8l-4 4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.1"/><path d="m12.6 12.6 3.9 3.9"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c1.9 2.1 2.8 4.4 2.8 7s-.9 4.9-2.8 7c-1.9-2.1-2.8-4.4-2.8-7s.9-4.9 2.8-7z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.2V10l2.6 1.7"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 20 20"><path d="M6 3.6h8a.6.6 0 0 1 .6.6v12.3L10 13.4l-4.6 3.1V4.2a.6.6 0 0 1 .6-.6z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3.5v9M6.4 9 10 12.6 13.6 9M4.5 16.2h11"/></symbol>
+    <symbol id="i-puzzle" viewBox="0 0 20 20"><path d="M8.1 5.2V4.6a1.9 1.9 0 1 1 3.8 0v.6h3.3v3.4h-.7a1.9 1.9 0 1 0 0 3.8h.7v3.4H4.8v-3.4h.7a1.9 1.9 0 1 0 0-3.8h-.7V5.2z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.4"/><path d="M8.6 2.9h2.8l.4 2 1.6.9 1.9-.7 1.4 2.4-1.5 1.3v1.8l1.5 1.3-1.4 2.4-1.9-.7-1.6.9-.4 2H8.6l-.4-2-1.6-.9-1.9.7-1.4-2.4 1.5-1.3V9.2L3.3 7.9l1.4-2.4 1.9.7 1.6-.9z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.6M10 6.5v.1"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><path d="M7.2 3.4h5.6M8.2 3.4v4.4L5.8 11h8.4l-2.4-3.2V3.4M10 11v5.6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.2" height="9.2" rx="2"/><path d="M13 7V5.6A1.6 1.6 0 0 0 11.4 4H5.6A1.6 1.6 0 0 0 4 5.6v5.8A1.6 1.6 0 0 0 5.6 13H7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M3 6.1c0-.9.7-1.6 1.6-1.6h3.2l1.8 1.8h5.8c.9 0 1.6.7 1.6 1.6v6.5c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4.4 6h11.2M8 6V4.4h4V6M5.9 6l.75 9.7c.04.5.46.9.97.9h4.76c.5 0 .93-.4.97-.9L14.1 6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 2.6v1.7M10 15.7v1.7M2.6 10h1.7M15.7 10h1.7M4.8 4.8 6 6M14 14l1.2 1.2M4.8 15.2 6 14M14 6l1.2-1.2"/></symbol>
+    <symbol id="i-half" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.8"/><path d="M10 3.2v13.6a6.8 6.8 0 0 0 0-13.6z" fill="currentColor"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 20 20"><path d="M3.6 7.4V5.2c0-.9.7-1.6 1.6-1.6h2.2M12.6 3.6h2.2c.9 0 1.6.7 1.6 1.6v2.2M16.4 12.6v2.2c0 .9-.7 1.6-1.6 1.6h-2.2M7.4 16.4H5.2c-.9 0-1.6-.7-1.6-1.6v-2.2"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 20 20"><path d="m5.8 8 4.2 4.2L14.2 8"/></symbol>
+    <symbol id="i-chev-up" viewBox="0 0 20 20"><path d="m5.8 12 4.2-4.2 4.2 4.2"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 20 20"><path d="m8 5.8 4.2 4.2L8 14.2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="m5 10.4 3.2 3.2L15 6.8"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="5.4" height="5.4" rx="1.4"/><rect x="11.1" y="3.5" width="5.4" height="5.4" rx="1.4"/><rect x="3.5" y="11.1" width="5.4" height="5.4" rx="1.4"/><rect x="11.1" y="11.1" width="5.4" height="5.4" rx="1.4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 20 20"><path d="M7.5 5.5h9M7.5 10h9M7.5 14.5h9"/><path d="M3.9 5.5h.1M3.9 10h.1M3.9 14.5h.1" stroke-width="2.2"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 20 20"><path d="M10 3.4 3.4 6.8 10 10.2l6.6-3.4z"/><path d="m3.4 10.2 6.6 3.4 6.6-3.4M3.4 13.4 10 16.8l6.6-3.4"/></symbol>
+    <symbol id="i-print" viewBox="0 0 20 20"><path d="M6 7.4V3.6h8v3.8"/><rect x="3.4" y="7.4" width="13.2" height="6.6" rx="1.6"/><path d="M6.2 11.8h7.6v4.6H6.2z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 20 20"><rect x="5.2" y="5.2" width="9.6" height="9.6" rx="2"/><rect x="8.2" y="8.2" width="3.6" height="3.6" rx=".8"/><path d="M8 2.8v2.4M12 2.8v2.4M8 14.8v2.4M12 14.8v2.4M2.8 8h2.4M2.8 12h2.4M14.8 8h2.4M14.8 12h2.4"/></symbol>
+    <symbol id="i-external" viewBox="0 0 20 20"><path d="M11.2 3.6h5.2v5.2M16.4 3.6 9.4 10.6M14.2 11.6v3.2c0 .9-.7 1.6-1.6 1.6H5.2c-.9 0-1.6-.7-1.6-1.6V7.4c0-.9.7-1.6 1.6-1.6h3.2"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 20 20"><path d="M10 2.5 11.3 7l4.2-2.2L13.3 9l4.5 1-4.5 1 2.2 4.2-4.2-2.2-1.3 4.5-1.3-4.5-4.2 2.2L6.7 11l-4.5-1 4.5-1-2.2-4.2L8.7 7z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 20 20"><path d="M3.6 9.2 10 3.8l6.4 5.4M5.4 8v7.6c0 .5.4.8.8.8h2.6v-4.2h2.4v4.2h2.6c.4 0 .8-.3.8-.8V8"/></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5.2 3.4h6l3.6 3.6v9a.8.8 0 0 1-.8.8H5.2a.8.8 0 0 1-.8-.8V4.2c0-.5.3-.8.8-.8z"/><path d="M11 3.6V7.2h3.6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 20 20"><path d="M10 16V4.5M5.5 9 10 4.5 14.5 9"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 20 20"><path d="m4 16 8.6-8.6M11.2 6l2.8 2.8"/><path d="M14.6 2.8v2.4M13.4 4h2.4M16.6 9.2v1.6M15.8 10h1.6M8.4 2.6v1.6M7.6 3.4h1.6"/></symbol>
+    <symbol id="i-store" viewBox="0 0 20 20"><path d="M4 7.4 5 3.8h10l1 3.6c0 1.3-1 2.2-2.1 2.2S12 8.7 12 7.4c0 1.3-.9 2.2-2 2.2s-2-.9-2-2.2c0 1.3-.9 2.2-2 2.2S4 8.7 4 7.4z"/><path d="M5 9.4v6.4c0 .4.3.7.7.7h8.6c.4 0 .7-.3.7-.7V9.4"/></symbol>
+  </defs>
+</svg>
+
+<!-- invisible window-resize edges -->
+<div id="edges" aria-hidden="true">
+  <div data-edge="n"></div><div data-edge="s"></div><div data-edge="e"></div><div data-edge="w"></div>
+  <div data-edge="nw"></div><div data-edge="ne"></div><div data-edge="sw"></div><div data-edge="se"></div>
+</div>
+
+<div id="app" class="booting">
+  <div id="backdrop" aria-hidden="true"><i></i><i></i></div>
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside id="sidebar" aria-label="Tabs">
+    <div class="sb-top" data-drag>
+      <div class="lights" role="group" aria-label="Window">
+        <button class="light close" data-act="winClose" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6 3.6 8.4"/></svg></button>
+        <button class="light min" data-act="winMin" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
+        <button class="light max" data-act="winMax" aria-label="Zoom"><svg viewBox="0 0 12 12"><path class="g-fill" d="M3.2 7.9V3.2h4.7zM8.8 4.1v4.7H4.1z"/></svg></button>
+      </div>
+      <span class="spacer"></span>
+      <button class="icon-btn" data-act="toggleSidebar" title="Hide sidebar (Ctrl+Shift+S)"><svg class="ic"><use href="#i-sidebar"/></svg></button>
+    </div>
+
+    <div class="sb-nav" data-drag>
+      <button class="icon-btn" id="btn-back" data-act="back" title="Back (Alt+Left)"><svg class="ic"><use href="#i-back"/></svg></button>
+      <button class="icon-btn" id="btn-fwd" data-act="forward" title="Forward (Alt+Right)"><svg class="ic"><use href="#i-fwd"/></svg></button>
+      <button class="icon-btn" id="btn-reload" data-act="reload" title="Reload (Ctrl+R)"><svg class="ic"><use href="#i-reload"/></svg></button>
+      <span class="spacer"></span>
+      <button class="icon-btn" data-act="commandPalette" title="Command palette (Ctrl+K)"><svg class="ic"><use href="#i-search"/></svg></button>
+    </div>
+
+    <div id="omni" class="omni">
+      <svg class="ic omni-lock"><use href="#i-lock"/></svg>
+      <span class="omni-host"></span>
+      <input id="omni-input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Address and search" placeholder="Search or enter website">
+    </div>
+
+    <div id="tabs-scroll" class="scroll">
+      <div id="pinned" class="pinned"></div>
+      <div id="tablist" class="tablist" role="list"></div>
+      <button class="new-tab-row" data-act="newTab"><span class="nt-plus"><svg class="ic"><use href="#i-plus"/></svg></span><span>New Tab</span><kbd class="hint">Ctrl T</kbd></button>
+    </div>
+
+    <footer class="sb-foot">
+      <button class="foot-stat" data-act="openSettingsTabs" title="Tabs &amp; memory">
+        <span class="dot awake"></span><b id="st-awake">0</b><span class="lbl">awake</span>
+        <svg class="ic sm"><use href="#i-moon"/></svg><b id="st-sleep">0</b>
+      </button>
+      <button class="foot-stat" data-act="openSettingsPrivacy" title="Trackers blocked">
+        <svg class="ic sm"><use href="#i-shield"/></svg><b id="st-blocked">0</b>
+      </button>
+      <span class="spacer"></span>
+      <button class="icon-btn sm" id="btn-downloads" data-act="downloads" title="Downloads (Ctrl+J)"><svg class="ic"><use href="#i-download"/></svg><i class="dl-dot"></i></button>
+      <button class="icon-btn sm" data-act="settings" title="Settings (Ctrl+,)"><svg class="ic"><use href="#i-gear"/></svg></button>
+    </footer>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main id="main">
+    <header id="topbar" data-drag>
+      <div class="lead">
+        <div class="lights" role="group" aria-label="Window">
+          <button class="light close" data-act="winClose" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6 3.6 8.4"/></svg></button>
+          <button class="light min" data-act="winMin" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
+          <button class="light max" data-act="winMax" aria-label="Zoom"><svg viewBox="0 0 12 12"><path class="g-fill" d="M3.2 7.9V3.2h4.7zM8.8 4.1v4.7H4.1z"/></svg></button>
+        </div>
+        <div class="lead-nav">
+          <button class="icon-btn" data-act="toggleSidebar" title="Show sidebar (Ctrl+Shift+S)"><svg class="ic"><use href="#i-sidebar"/></svg></button>
+          <button class="icon-btn" data-act="back" title="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+          <button class="icon-btn" data-act="forward" title="Forward"><svg class="ic"><use href="#i-fwd"/></svg></button>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <button id="tb-title" class="tb-title" data-act="addressPalette" title="Click to edit address">
+          <span class="tb-fav"></span>
+          <span class="tb-text"><span class="tb-name"></span><span class="tb-host"></span></span>
+        </button>
+        <div id="findbar" class="findbar" hidden>
+          <svg class="ic sm"><use href="#i-search"/></svg>
+          <input id="find-input" type="text" spellcheck="false" placeholder="Find in page" aria-label="Find in page">
+          <span id="find-count" class="find-count"></span>
+          <button class="icon-btn sm" data-act="findPrev" title="Previous (Shift+Enter)"><svg class="ic"><use href="#i-chev-up"/></svg></button>
+          <button class="icon-btn sm" data-act="findNext" title="Next (Enter)"><svg class="ic"><use href="#i-chev-down"/></svg></button>
+          <button class="pill-btn" data-act="findClose">Done</button>
+        </div>
+        <div id="island" class="island" aria-live="polite"></div>
+      </div>
+
+      <div class="tb-actions">
+        <button id="btn-zoom" class="zoom-pill" data-act="zoomReset" title="Reset zoom (Ctrl+0)" hidden>100%</button>
+        <button id="btn-shield" class="icon-btn shield web-only" data-act="shieldMenu" title="Trackers blocked on this page"><svg class="ic"><use href="#i-shield"/></svg><i class="badge" id="shield-count"></i></button>
+        <button id="btn-reader" class="icon-btn web-only" data-act="readerMode" title="Reader (Ctrl+Shift+R)"><svg class="ic"><use href="#i-reader"/></svg></button>
+        <button id="btn-star" class="icon-btn star web-only" data-act="toggleBookmark" title="Bookmark (Ctrl+D)"><svg class="ic"><use href="#i-star"/></svg></button>
+        <button id="btn-more" class="icon-btn" data-act="moreMenu" title="More"><svg class="ic"><use href="#i-more"/></svg></button>
+      </div>
+      <div id="progress" class="progress"><i></i></div>
+    </header>
+
+    <div id="viewport" data-drag>
+      <div id="frame" class="frame">
+        <div id="page" class="page"></div>
+        <div id="cover" class="cover"><div class="cover-fav"></div><div class="cover-title"></div></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ OVERLAYS ============ -->
+  <div id="suggest" class="suggest material" role="listbox" hidden></div>
+
+  <div id="palette-wrap" class="modal-wrap" hidden>
+    <div class="scrim" data-act="closePalette"></div>
+    <div id="palette" class="palette material" role="dialog" aria-label="Command palette">
+      <div class="pal-head">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="pal-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search tabs, bookmarks, history, or type a command">
+        <kbd class="hint">esc</kbd>
+      </div>
+      <div id="pal-list" class="pal-list" role="listbox"></div>
+      <div class="pal-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>⇧</kbd><kbd>↵</kbd> new tab</span>
+        <span class="spacer"></span><span class="brand"><img src="./logo.svg" alt="">Aster</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialog-wrap" class="modal-wrap" hidden>
+    <div class="scrim"></div>
+    <div id="dialog" class="dialog material" role="alertdialog"></div>
+  </div>
+
+  <div id="menu" class="menu material" role="menu" hidden></div>
+  <div id="drag-ghost" class="drag-ghost" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>

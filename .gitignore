@@ -1,0 +1,15 @@
+# Build output
+target/
+/dist/
+/Aster-*-windows-x64/
+
+# Local profile folder used when no system data folder exists
+/aster-data/
+/data/
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
