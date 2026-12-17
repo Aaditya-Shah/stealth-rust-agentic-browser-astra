@@ -53,6 +53,7 @@ const INTERNAL_META = {
   devtools: { title: 'Developer Tools', icon: 'code' },
   insights: { title: 'Insights', icon: 'sparkle' },
   moneySaved: { title: 'Money saved', icon: 'coin' },
+  'weekly-saved': { title: 'Weekly Saved', icon: 'clock' },
   rewind: { title: 'Rewind', icon: 'clock' },
   about: { title: 'About Aster', icon: 'info' },
 };
@@ -975,6 +976,7 @@ const ACTIONS = {
   settings: () => openInternal('settings'),
   extensions: () => openInternal('extensions'),
   insights: () => openInternal('insights'),
+  weeklySaved: () => openInternal('weekly-saved'),
   rewind: () => openInternal('rewind'),
   about: () => openInternal('about'),
   find: () => Find.show(),
@@ -1800,6 +1802,7 @@ const COMMANDS = [
   { id: 'privacyAudit', label: 'Privacy Audit', icon: 'shield', color: 'c-blue', kw: 'trackers blocked security report audit', run: () => openInternal('privacy') },
   { id: 'insights', label: 'Insights', icon: 'sparkle', color: 'c-purple', kw: 'data time money memory saved trackers stats savings usage estimate', run: () => openInternal('insights') },
   { id: 'moneySaved', label: 'Money Saved', icon: 'coin', color: 'c-green', kw: 'money saved dollars trackers blocked estimate report', run: () => openInternal('moneySaved') },
+  { id: 'weeklySaved', label: 'Weekly Saved', icon: 'clock', color: 'c-teal', kw: 'week iso time data saved rollup baseline', run: () => openInternal('weekly-saved') },
   { id: 'rewind', label: 'Rewind — find anything from today', icon: 'clock', color: 'c-indigo', kw: 'rewind today recent seen find anything history search', run: () => openInternal('rewind') },
   { id: 'clearHistory', label: 'Clear History…', icon: 'clock', color: 'c-red', kw: 'delete erase privacy', run: clearHistoryFlow },
   { id: 'clearData', label: 'Clear Browsing Data…', icon: 'trash', color: 'c-red', kw: 'cookies cache delete privacy', run: clearDataFlow },
@@ -2975,7 +2978,38 @@ function pageMoneySaved(el) {
   return {};
 }
 
-const PAGES = { newtab: pageNewtab, settings: pageSettings, history: pageHistory, bookmarks: pageBookmarks, downloads: pageDownloads, privacy: pagePrivacy, insights: pageInsights, moneySaved: pageMoneySaved, rewind: pageRewind, extensions: pageExtensions, devtools: pageDevtools, about: pageAbout };
+/* ---------------------------------------------------------- weekly saved */
+function pageWeeklySaved(el) {
+  el.innerHTML = `<div class="ip"><div class="ip-wrap">${pageHeader('clock', GRAD.teal, 'Weekly Saved', '<span class="js-sub">Loading…</span>')}
+    <div class="card rows js-weekly"></div></div></div>`;
+  const box = $('.js-weekly', el);
+  // Contract: { weeks: [{ week: '2026-W50', timeSaved: 7200, dataSaved: 5242880 }, ...] }
+  // timeSaved is seconds (-> fmtDuration), dataSaved is bytes (-> fmtBytes). Current week first.
+  const draw = (d) => {
+    const weeks = (d && Array.isArray(d.weeks) ? d.weeks : (Array.isArray(d) ? d : [])).map((e) => ({
+      week: e.week || e.label || e.id || '—',
+      time: Number(e.timeSaved != null ? e.timeSaved : e.time || 0),
+      data: Number(e.dataSaved != null ? e.dataSaved : e.data || 0),
+    }));
+    const totalTime = weeks.reduce((t, w) => t + w.time, 0);
+    const totalData = weeks.reduce((t, w) => t + w.data, 0);
+    $('.js-sub', el).textContent = weeks.length
+      ? `${fmtNum(weeks.length)} week${weeks.length === 1 ? '' : 's'} · ${fmtDuration(totalTime)} saved · ${fmtBytes(totalData)}`
+      : 'No weekly data yet';
+    if (!weeks.length) {
+      box.innerHTML = `<div class="empty-state">${icon('clock')}<h3>No weekly data yet</h3><p>Keep browsing and Aster will roll up time & data saved per ISO week.</p></div>`;
+      return;
+    }
+    box.innerHTML =
+      `<div class="hrow pa-head"><span class="h-title">Week</span><span class="pa-count">Time saved</span><span class="pa-stat">Data saved</span></div>` +
+      weeks.map((w) => `<div class="hrow"><span class="h-title">${esc(w.week)}</span><span class="pa-count">${fmtDuration(w.time)}</span><span class="pa-stat">${fmtBytes(w.data)}</span></div>`).join('') +
+      `<div class="hrow" style="border-top:.5px solid var(--hair);font-weight:600"><span class="h-title">Total</span><span class="pa-count">${fmtDuration(totalTime)}</span><span class="pa-stat">${fmtBytes(totalData)}</span></div>`;
+  };
+  request('WeeklySavedReport').then(draw).catch(() => draw(null));
+  return {};
+}
+
+const PAGES = { newtab: pageNewtab, settings: pageSettings, history: pageHistory, bookmarks: pageBookmarks, downloads: pageDownloads, privacy: pagePrivacy, insights: pageInsights, moneySaved: pageMoneySaved, 'weekly-saved': pageWeeklySaved, rewind: pageRewind, extensions: pageExtensions, devtools: pageDevtools, about: pageAbout };
 
 /* ============================================ mock web page (dev only) */
 const MOCK = !window.ipc;
