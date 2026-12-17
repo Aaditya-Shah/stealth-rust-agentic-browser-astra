@@ -52,6 +52,7 @@ const INTERNAL_META = {
   extensions: { title: 'Extensions', icon: 'puzzle' },
   devtools: { title: 'Developer Tools', icon: 'code' },
   insights: { title: 'Insights', icon: 'sparkle' },
+  moneySaved: { title: 'Money saved', icon: 'coin' },
   rewind: { title: 'Rewind', icon: 'clock' },
   about: { title: 'About Aster', icon: 'info' },
 };
@@ -895,10 +896,11 @@ function openInternal(name, section) {
   } else send('newTab', { url });
 }
 function closeTabAnimated(id) {
+  const t = S.tabsById.get(id);
   const el = rowEls.get(id) || tileEls.get(id);
-  if (!el || prefersReducedMotion()) { send('closeTab', { id }); return; }
+  if (!el || prefersReducedMotion()) { send('closeTab', { id }); showUndoToast(t); return; }
   el.classList.add('closing');
-  setTimeout(() => send('closeTab', { id }), 130);
+  setTimeout(() => { send('closeTab', { id }); showUndoToast(t); }, 130);
 }
 function cycleTab(delta) {
   const order = visualTabOrder(); if (!order.length) return;
@@ -952,6 +954,7 @@ const ACTIONS = {
   newTab: () => send('newTab', {}),
   closeTab: () => { const t = active(); if (t) closeTabAnimated(t.id); },
   reopenClosedTab: () => send('reopenClosedTab'),
+  undoCloseTab: () => { send('UndoCloseTab'); dismissUndoToast(); },
   focusAddressBar: focusAddress,
   commandPalette: () => Palette.toggle(),
   reload: () => {
@@ -1028,6 +1031,7 @@ function keyToAction(e) {
   if (e.shiftKey) {
     switch (e.code) {
       case 'KeyT': return 'reopenClosedTab';
+      case 'KeyZ': return 'undoCloseTab';
       case 'KeyB': return 'bookmarks';
       case 'KeyS': return 'toggleSidebar';
       case 'KeyF': return 'toggleFocusMode';
@@ -1372,7 +1376,7 @@ function confirmDialog({ title, text, ok = 'OK', cancel = 'Cancel', danger, icon
 
 /* ============================================================= toasts */
 const TOAST_IC = { info: 'info', success: 'check', error: 'x' };
-function toast(text, kind = 'info', action = null) {
+function toast(text, kind = 'info', action = null, ms = null) {
   const island = activeIsWeb() && S.hidden.size === 0 && !app.classList.contains('focus');
   const el = h('div', { class: 'toast ' + kind, role: 'status' }, `<span class="t-ic">${icon(TOAST_IC[kind] || 'info')}</span><span>${esc(text)}</span>`);
   if (action && action.label && action.cmd) {
@@ -1392,7 +1396,7 @@ function toast(text, kind = 'info', action = null) {
     while (host.children.length >= 3) host.firstElementChild.remove();
   }
   host.appendChild(el);
-  el._t = setTimeout(() => dismissToast(el), action ? 8000 : 2800);
+  el._t = setTimeout(() => dismissToast(el), ms != null ? ms : (action ? 8000 : 2800));
 }
 function dismissToast(el, fast) {
   clearTimeout(el._t);
@@ -1402,6 +1406,21 @@ function dismissToast(el, fast) {
     el.remove();
     if (!$('#island').children.length) $('.tb-center').classList.remove('islanding');
   }, fast ? 0 : 240);
+}
+
+/* ============================================================ undo close toast */
+/** Currently-showing undo toast (30s restore window after a tab close). */
+let undoToastEl = null;
+/** Dismiss the undo toast, e.g. when the user restores the tab. */
+function dismissUndoToast() {
+  if (undoToastEl) { dismissToast(undoToastEl); undoToastEl = null; }
+}
+/** Show an undo toast after a tab is closed, auto-dismissing after 30s. */
+function showUndoToast(t) {
+  if (!t) return;
+  dismissUndoToast();
+  const el = toast('Closed ' + tabTitle(t), 'info', { label: 'Restore', cmd: 'undoCloseTab' }, 30000);
+  undoToastEl = el;
 }
 
 /* ================================================ voice + agent assistant */
@@ -1780,6 +1799,7 @@ const COMMANDS = [
   { id: 'trackers', label: 'Toggle Tracker Blocking', icon: 'shield', color: 'c-blue', kw: 'privacy adblock', run: () => setSetting('trackerBlocking', !(S.settings && S.settings.trackerBlocking)) },
   { id: 'privacyAudit', label: 'Privacy Audit', icon: 'shield', color: 'c-blue', kw: 'trackers blocked security report audit', run: () => openInternal('privacy') },
   { id: 'insights', label: 'Insights', icon: 'sparkle', color: 'c-purple', kw: 'data time money memory saved trackers stats savings usage estimate', run: () => openInternal('insights') },
+  { id: 'moneySaved', label: 'Money Saved', icon: 'coin', color: 'c-green', kw: 'money saved dollars trackers blocked estimate report', run: () => openInternal('moneySaved') },
   { id: 'rewind', label: 'Rewind — find anything from today', icon: 'clock', color: 'c-indigo', kw: 'rewind today recent seen find anything history search', run: () => openInternal('rewind') },
   { id: 'clearHistory', label: 'Clear History…', icon: 'clock', color: 'c-red', kw: 'delete erase privacy', run: clearHistoryFlow },
   { id: 'clearData', label: 'Clear Browsing Data…', icon: 'trash', color: 'c-red', kw: 'cookies cache delete privacy', run: clearDataFlow },
@@ -2912,7 +2932,38 @@ function pagePrivacy(el) {
   return {};
 }
 
-const PAGES = { newtab: pageNewtab, settings: pageSettings, history: pageHistory, bookmarks: pageBookmarks, downloads: pageDownloads, privacy: pagePrivacy, insights: pageInsights, rewind: pageRewind, extensions: pageExtensions, devtools: pageDevtools, about: pageAbout };
+/* -------------------------------------------------------- money saved */
+function pageMoneySaved(el) {
+  /** Estimate: one blocked tracker is worth roughly half a cent of data + time, not a real transaction. */
+  const usdPerTracker = 0.005;
+  el.innerHTML = `<div class="ip"><div class="ip-wrap">${pageHeader('coin', GRAD.green, 'Money saved', '<span class="js-sub">Loading…</span>')}
+    <div class="card rows js-total"></div>
+    <h4>Trackers blocked by site</h4>
+    <div class="js-sites"></div></div></div>`;
+  const draw = (d) => {
+    d = d || {};
+    const sites = Array.isArray(d.perSite) ? d.perSite : (Array.isArray(d.sites) ? d.sites : []);
+    const total = d.totalUsd != null ? d.totalUsd : sites.reduce((t, s) => t + Number(s.usd || 0), 0);
+    const count = sites.reduce((t, s) => t + Number(s.count || 0), 0);
+    $('.js-sub', el).textContent = `≈ $${total.toFixed(2)} saved · ${fmtNum(count)} tracker${count === 1 ? '' : 's'} blocked`;
+    $('.js-total', el).innerHTML =
+      row('Money saved', `Estimate — ${fmtNum(count)} blocked trackers × ≈ $${usdPerTracker.toFixed(3)} each, not real transactions.`, `<b class="pa-stat">${fmtMoney(total)}</b>`) +
+      row('Trackers blocked', 'Total trackers Aster has stopped across all sites.', `<b class="pa-stat">${fmtNum(count)}</b>`);
+    const box = $('.js-sites', el);
+    if (!sites.length) {
+      box.className = 'js-sites';
+      box.innerHTML = `<div class="empty-state">${icon('coin')}<h3>Nothing saved yet</h3><p>No trackers blocked yet — browse a bit and come back.</p></div>`;
+      return;
+    }
+    box.className = 'js-sites card';
+    box.innerHTML = `<div class="hrow pa-head"><span class="h-title">Site</span><span class="pa-count">Trackers</span><span class="pa-count">Saved</span></div>` +
+      sites.map((s) => `<div class="hrow">${favHTML('https://' + (s.site || ''), null, s.site)}<span class="h-title">${esc(s.site || '')}</span><span class="pa-count">${fmtNum(s.count || 0)}</span><span class="pa-count">${fmtMoney(s.usd || 0)}</span></div>`).join('');
+  };
+  request('MoneySavedReport').then(draw).catch(() => draw(null));
+  return {};
+}
+
+const PAGES = { newtab: pageNewtab, settings: pageSettings, history: pageHistory, bookmarks: pageBookmarks, downloads: pageDownloads, privacy: pagePrivacy, insights: pageInsights, moneySaved: pageMoneySaved, rewind: pageRewind, extensions: pageExtensions, devtools: pageDevtools, about: pageAbout };
 
 /* ============================================ mock web page (dev only) */
 const MOCK = !window.ipc;
@@ -3200,6 +3251,17 @@ function installMock() {
                 { site: 'criteo.com', count: 402 }, { site: 'hotjar.com', count: 231 }, { site: 'taboola.com', count: 149 },
               ],
             }); break;
+            case 'MoneySavedReport': {
+              const usdPerTracker = 0.005;
+              const msSites = [
+                { site: 'doubleclick.net', count: 3182 }, { site: 'google-analytics.com', count: 2641 }, { site: 'facebook.net', count: 1894 },
+                { site: 'scorecardresearch.com', count: 1120 }, { site: 'adnxs.com', count: 806 }, { site: 'amazon-adsystem.com', count: 548 },
+                { site: 'criteo.com', count: 402 }, { site: 'hotjar.com', count: 231 }, { site: 'taboola.com', count: 149 },
+              ];
+              const perSite = msSites.map((s) => ({ ...s, usd: Math.round(s.count * usdPerTracker * 100) / 100 }));
+              const totalUsd = Math.round(perSite.reduce((t, s) => t + s.usd, 0) * 100) / 100;
+              reply(m.reqId, { totalUsd, perSite }); break;
+            }
             case 'scan': {
               if (!m.authorized) { out({ type: 'response', reqId: m.reqId, ok: false, data: null, error: 'You must confirm you are authorized to test this target.' }); break; }
               if (!m.target || !/^https?:\/\/.+/i.test(m.target)) { out({ type: 'response', reqId: m.reqId, ok: false, data: null, error: 'Enter a valid http(s) target URL.' }); break; }
