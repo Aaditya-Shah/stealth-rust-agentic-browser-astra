@@ -991,7 +991,7 @@ impl App {
         let index = self.model.index_of(id);
         let Some(tab) = self.model.remove(id) else { return };
         // Feature #989: push to the 30s undo stack before the webview is dropped.
-        self.storage.undo_stack.push(UndoEntry {
+        self.storage.undo_stack_push(UndoEntry {
             url: tab.info.url.clone(),
             title: tab.info.title.clone(),
             pinned: tab.info.pinned,
@@ -1598,7 +1598,7 @@ impl App {
             }
             /// Restore the most recently closed tab that hasn't expired (feature #989: 30s TTL).
             UiCommand::UndoCloseTab => {
-                let Some(entry) = self.storage.undo_stack.pop() else { return };
+                let Some(entry) = self.storage.undo_stack_pop() else { return };
                 let id = self.open_tab(&entry.url, false, Some(entry.index));
                 if let Some(tab) = self.model.get_mut(id) {
                     if !entry.title.is_empty() && tab.webview.is_none() {
@@ -2087,7 +2087,7 @@ impl App {
 
     /// Grand-total money saved estimate for the session (feature #590).
     fn money_saved_total(&self) -> f64 {
-        usd_for(self.blocked_total)
+        Self::usd_for(self.blocked_total)
     }
 
     /// Per-site money-saved breakdown from the session's blocked tracker counters
@@ -2097,7 +2097,7 @@ impl App {
             .blocked_by_site
             .iter()
             .map(|(site, count)| {
-                json!({ "site": site, "count": count, "usd": usd_for(*count) })
+                json!({ "site": site, "count": count, "usd": Self::usd_for(*count) })
             })
             .collect();
         sites.sort_by(|a, b| {

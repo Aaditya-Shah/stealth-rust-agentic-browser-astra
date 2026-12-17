@@ -1607,6 +1607,16 @@ impl Storage {
         v
     }
 
+    /// Push a closed tab onto the undo stack (feature #989). Expires entries older than TTL first.
+    pub fn undo_stack_push(&mut self, entry: UndoEntry) {
+        self.undo_stack.push(entry);
+    }
+
+    /// Pop the most recent non-expired entry from the undo stack (feature #989).
+    pub fn undo_stack_pop(&mut self) -> Option<UndoEntry> {
+        self.undo_stack.pop()
+    }
+
     // ----- persistence -----
 
     /// True if something changed since the last successful flush.
