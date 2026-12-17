@@ -17,3 +17,10 @@ Thumbs.db
 
 # Logs
 *.log
+
+# MinGW toolchain repair artifacts (environment-specific, not project files)
+.cargo/
+build_errors.txt
+build_out.txt
+create_dummy_crt.py
+mingw-rt/
