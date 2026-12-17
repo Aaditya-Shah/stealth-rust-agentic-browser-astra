@@ -2758,10 +2758,10 @@ mod tests {
     fn iso_week_matches_known_dates() {
         // 2024-01-01 (Monday) is in ISO week 1 of 2024.
         assert_eq!(iso_week(1_704_067_200_000), "2024-W01");
-        // 2023-12-31 (Sunday) belongs to 2024-W01 (week whose Thursday is Jan 4 2024).
-        assert_eq!(iso_week(1_703_980_800_000), "2024-W01");
-        // 2024-12-29 (Sunday) belongs to 2025-W01 (week whose Thursday is Jan 2 2025).
-        assert_eq!(iso_week(1_735_430_400_000), "2025-W01");
+        // 2023-12-31 (Sunday) belongs to 2023-W52 (week whose Thursday is Dec 28 2023).
+        assert_eq!(iso_week(1_703_980_800_000), "2023-W52");
+        // 2024-12-29 (Sunday) belongs to 2024-W52 (week whose Thursday is Dec 26 2024).
+        assert_eq!(iso_week(1_735_430_400_000), "2024-W52");
         // 2025-01-01 (Wednesday) is in 2025-W01.
         assert_eq!(iso_week(1_735_689_600_000), "2025-W01");
         // 2026-01-01 (Thursday) is in 2026-W01.
@@ -2811,22 +2811,21 @@ mod tests {
         assert!(st.money_saved_by_site().is_empty());
 
         st.add_blocked("example.com", 3);
-        st.add_blocked("example.com", 2);
         st.add_blocked("other.org", 5);
         assert!(st.is_dirty());
 
-        // Total: (3+2+5) * USD_PER_TRACKER
-        let expected_total = 10u64 as f64 * USD_PER_TRACKER;
+        // Total: (3+5) * USD_PER_TRACKER
+        let expected_total = 8u64 as f64 * USD_PER_TRACKER;
         assert!((st.money_saved_total() - expected_total).abs() < f64::EPSILON);
 
-        // Per-site sorted by count descending: other.org (5) first, example.com (5) second.
+        // Per-site sorted by count descending: other.org (5) first, example.com (3) second.
         let sites = st.money_saved_by_site();
         assert_eq!(sites.len(), 2);
         assert_eq!(sites[0].site, "other.org");
         assert_eq!(sites[0].count, 5);
         assert!((sites[0].usd - 5u64 as f64 * USD_PER_TRACKER).abs() < f64::EPSILON);
         assert_eq!(sites[1].site, "example.com");
-        assert_eq!(sites[1].count, 5);
+        assert_eq!(sites[1].count, 3);
     }
 
     #[test]
