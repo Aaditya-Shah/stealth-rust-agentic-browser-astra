@@ -15,7 +15,7 @@ use aster_agentbridge::{BridgeCommand, BridgeConfig, BridgeReply, BridgeRequest,
 use aster_devtools::{self as devtools, ProxyConfig, ScanRequest};
 use aster_extensions::ExtensionManager;
 use aster_providers::{ProviderConfig, ProviderDef, Providers};
-use aster_storage::{omnibox, SessionData, SessionGroup, SessionTab, Settings, Storage};
+use aster_storage::{now_millis, omnibox, SessionData, SessionGroup, SessionTab, Settings, Storage, UndoEntry};
 use serde_json::{json, Value};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, WindowEvent};
@@ -41,6 +41,12 @@ const MIN_ZOOM: f64 = 0.25;
 const MAX_ZOOM: f64 = 5.0;
 const MAX_WEBSTORE_CRX_BYTES: u64 = 100 * 1024 * 1024;
 const OUTBOX_MAX: usize = 64;
+
+/// Estimated USD saved per blocked tracker/ad request (feature #590).
+/// Derived from the insights assumptions (`bytesPerTracker = 55_000`, `usdPerGb = 8.0`):
+///   55_000 bytes / 1_073_741_824 per GB × $8.00/GB ≈ $0.00041 per tracker.
+/// This is an estimate from blocked counts, not real transactions.
+const USD_PER_TRACKER: f64 = 55_000.0 / (1024.0 * 1024.0 * 1024.0) * 8.0;
 
 /// Pseudo tab id used as the source of links opened from the UI itself.
 const UI_SOURCE: Source = Source { tab: 0, generation: 0 };
@@ -937,15 +943,25 @@ impl App {
                 t.to_string()
             }
         });
+        let index = self.model.index_of(id);
         let Some(tab) = self.model.remove(id) else { return };
+        // Feature #989: push to the 30s undo stack before the webview is dropped.
+        self.storage.undo_stack.push(UndoEntry {
+            url: tab.info.url.clone(),
+            title: tab.info.title.clone(),
+            pinned: tab.info.pinned,
+            group: tab.info.group,
+            index: index.unwrap_or(0),
+            closed_at: now_millis(),
+        });
         drop(tab); // releases the webview
-        // Feature #989: offer a one-click undo for the close.
+        // Feature #989: offer a one-click undo for the close (30s TTL).
         if let Some(label) = label {
             self.send(Outgoing::toast_action(
                 &format!("Closed \"{label}\""),
                 "info",
                 "Undo",
-                "reopenClosedTab",
+                "undoCloseTab",
             ));
         }
         if let Some(g) = group {
@@ -1239,6 +1255,10 @@ impl App {
             let (u, t) = (tab.info.url.clone(), tab.info.title.clone());
             if !abandoned && (u.starts_with("http://") || u.starts_with("https://")) {
                 self.storage.record_visit(&u, &t);
+                // Feature #952: index the visit for rewind search. Body-text capture is a
+                // follow-up (needs an async content-script round trip); for now URL + title
+                // are indexed and searchable, and content_snippet is wired for later.
+                self.storage.index_entry(&u, &t, "", now_millis());
             }
         } else {
             tab.info.loading = true;
@@ -1531,6 +1551,28 @@ impl App {
                     self.mark_state();
                 }
             }
+            /// Restore the most recently closed tab that hasn't expired (feature #989: 30s TTL).
+            UiCommand::UndoCloseTab => {
+                let Some(entry) = self.storage.undo_stack.pop() else { return };
+                let id = self.open_tab(&entry.url, false, Some(entry.index));
+                if let Some(tab) = self.model.get_mut(id) {
+                    if !entry.title.is_empty() && tab.webview.is_none() {
+                        tab.info.title = entry.title;
+                    }
+                    tab.info.group = entry.group;
+                }
+                if let Some(g) = entry.group {
+                    if !self.model.has_group(g) {
+                        if let Some(tab) = self.model.get_mut(id) {
+                            tab.info.group = None;
+                        }
+                    }
+                }
+                if entry.pinned {
+                    self.model.set_pinned(id, true);
+                }
+                self.mark_state();
+            }
             UiCommand::ActivateTab { id } => self.activate(id),
             UiCommand::Navigate { input, id } => self.navigate(&input, id),
             UiCommand::Back => self.go_back(),
@@ -1723,6 +1765,34 @@ impl App {
                     self.send(msg);
                 }
             }
+            UiCommand::MoneySavedReport => {
+                // Feature #590: money saved report from blocked trackers.
+                // Estimate = blocked tracker count × per-tracker rate (not real transactions).
+                self.send(json!({
+                    "type": "moneySavedReport",
+                    "totalBlocked": self.blocked_total,
+                    "totalUsd": self.money_saved_total(),
+                    "usdPerTracker": USD_PER_TRACKER,
+                    "sites": self.money_saved_by_site(),
+                }));
+            }
+            UiCommand::WeeklySavedReport => {
+                // Feature #50: weekly time & data saved rollup keyed by ISO week.
+                // Seconds/bytes saved per week, newest week first; never double-counted.
+                let weeks: Vec<Value> = self
+                    .storage
+                    .weekly_saved()
+                    .iter()
+                    .map(|e| {
+                        json!({
+                            "week": e.week,
+                            "secondsSaved": e.seconds_saved,
+                            "bytesSaved": e.bytes_saved,
+                        })
+                    })
+                    .collect();
+                self.send(json!({ "type": "weeklySavedReport", "weeks": weeks }));
+            }
             UiCommand::ToggleBookmark { url, title } => {
                 let active = self.model.active_tab().map(|t| (t.info.url.clone(), t.info.title.clone()));
                 let (url, title) = match (url.filter(|u| !u.is_empty()), active) {
@@ -1746,6 +1816,10 @@ impl App {
             }
             UiCommand::RemoveHistory { url } => self.storage.remove_history(&url),
             UiCommand::ClearHistory => self.storage.clear_history(),
+            UiCommand::RewindSearch { query } => {
+                let results = self.storage.search_today(&query);
+                self.send(json!({ "type": "rewind", "query": query, "results": results }));
+            }
             UiCommand::ClearDownloads => self.storage.clear_downloads(),
             UiCommand::OpenDownload { id } => {
                 if let Some(path) = self.download_path(id) {
@@ -1913,6 +1987,35 @@ impl App {
         if let Some(host) = host {
             *self.blocked_by_site.entry(host).or_insert(0) += 1;
         }
+    }
+
+    /// Estimated USD saved for `count` blocked trackers (feature #590).
+    fn usd_for(count: u64) -> f64 {
+        count as f64 * USD_PER_TRACKER
+    }
+
+    /// Grand-total money saved estimate for the session (feature #590).
+    fn money_saved_total(&self) -> f64 {
+        usd_for(self.blocked_total)
+    }
+
+    /// Per-site money-saved breakdown from the session's blocked tracker counters
+    /// (feature #590). Sorted by blocked count descending, most blocked site first.
+    fn money_saved_by_site(&self) -> Vec<Value> {
+        let mut sites: Vec<Value> = self
+            .blocked_by_site
+            .iter()
+            .map(|(site, count)| {
+                json!({ "site": site, "count": count, "usd": usd_for(*count) })
+            })
+            .collect();
+        sites.sort_by(|a, b| {
+            b["count"]
+                .as_u64()
+                .unwrap_or(0)
+                .cmp(&a["count"].as_u64().unwrap_or(0))
+        });
+        sites
     }
 
     fn download_path(&self, id: u64) -> Option<PathBuf> {

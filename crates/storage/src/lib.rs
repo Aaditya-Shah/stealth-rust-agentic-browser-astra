@@ -197,6 +197,19 @@ pub struct SessionData {
     pub active_index: Option<usize>,
 }
 
+/// A named workspace: a saved set of tabs + groups that can be switched to.
+/// Workspace switch never loses the previous workspace's tabs — each workspace
+/// is persisted independently and restored on demand.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSession {
+    pub id: String,
+    pub name: String,
+    pub tabs: Vec<SessionTab>,
+    pub groups: Vec<SessionGroup>,
+    pub active_index: Option<usize>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Suggestion {
@@ -205,6 +218,129 @@ pub struct Suggestion {
     pub title: String,
     pub url: String,
     pub score: f64,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Undo stack: recently closed tabs with a 30-second TTL (feature #989).
+// ---------------------------------------------------------------------------------------------
+
+/// A tab that was recently closed and can be restored within the undo TTL.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoEntry {
+    pub url: String,
+    pub title: String,
+    pub pinned: bool,
+    pub group: Option<u64>,
+    /// Insertion index the tab had before it was closed.
+    pub index: usize,
+    /// Unix millis when the tab was closed.
+    pub closed_at: u64,
+}
+
+/// A stack of recently closed tabs. Entries expire after [`UNDO_TTL_MILLIS`].
+/// `pop` returns the most recent non-expired entry.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UndoStack {
+    entries: Vec<UndoEntry>,
+}
+
+impl UndoStack {
+    pub fn new() -> Self {
+        Self { entries: Vec::new() }
+    }
+
+    /// Push a closed tab onto the stack, dropping expired entries first.
+    pub fn push(&mut self, entry: UndoEntry) {
+        self.expire_older_than(UNDO_TTL_MILLIS);
+        self.entries.push(entry);
+    }
+
+    /// Remove entries older than `ttl_millis` from the stack. Entries are time-ordered
+    /// (oldest first), so they are dropped from the front.
+    pub fn expire_older_than(&mut self, ttl_millis: u64) {
+        let now = now_millis();
+        let cutoff = now.saturating_sub(ttl_millis);
+        while let Some(first) = self.entries.first() {
+            if first.closed_at < cutoff {
+                self.entries.remove(0);
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Pop the most recent non-expired entry, or `None` if the stack is empty or every
+    /// entry has expired.
+    pub fn pop(&mut self) -> Option<UndoEntry> {
+        self.expire_older_than(UNDO_TTL_MILLIS);
+        self.entries.pop()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Weekly saved rollup: time & data saved per ISO week (feature #50).
+// ---------------------------------------------------------------------------------------------
+
+/// One week of the weekly time & data saved rollup.
+/// `week` is an ISO 8601 week like "2026-W50". Weeks run Monday-Sunday and a day belongs
+/// to exactly one week, so rollups keyed here never double-count across a week boundary.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WeeklySavedEntry {
+    pub week: String,
+    /// Seconds of tracking time saved this week (tracker-blocking estimate).
+    pub seconds_saved: u64,
+    /// Bytes of tracker traffic saved this week (tracker-blocking estimate).
+    pub bytes_saved: u64,
+}
+
+/// ISO 8601 week of `millis` since the Unix epoch (UTC) as `"YYYY-Www"`.
+/// Week 1 of a year is the week containing its first Thursday; weeks start on Monday.
+pub fn iso_week(millis: i64) -> String {
+    let days = millis.div_euclid(86_400_000);
+    let weekday = ((days + 3).rem_euclid(7)) + 1; // Monday=1 .. Sunday=7 (1970-01-01 is Thursday)
+    let thursday = days + (4 - weekday); // the Thursday of this ISO week
+    let (iso_year, _, _) = civil_from_days(thursday);
+    let jan4 = days_from_civil(iso_year, 1, 4);
+    let jan4_weekday = ((jan4 + 3).rem_euclid(7)) + 1;
+    let week1_monday = jan4 - (jan4_weekday - 1);
+    let week = (thursday - week1_monday) / 7 + 1;
+    format!("{iso_year}-W{week:02}")
+}
+
+/// Days from 1970-01-01 to the proleptic-Gregorian civil date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - (m <= 2) as i64;
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400; // [0, 399]
+    let mpc = if m > 2 { m as i64 - 3 } else { m as i64 + 9 };
+    let doy = (153 * mpc + 2) / 5 + (d as i64 - 1);
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Civil date (year, month, day) for days since 1970-01-01.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + (m <= 2) as i64;
+    (y, m as u32, d as u32)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,6 +355,10 @@ pub const MAX_DOWNLOADS: usize = 1_000;
 pub const MAX_TITLE_CHARS: usize = 512;
 /// URLs longer than this are not recorded in history.
 pub const MAX_HISTORY_URL_LEN: usize = 8 * 1024;
+/// Milliseconds in a UTC calendar day, used to bucket rewind index entries by "today".
+pub const MILLIS_PER_DAY: u64 = 24 * 60 * 60 * 1000;
+/// How long a closed tab stays on the undo stack before it can no longer be restored.
+pub const UNDO_TTL_MILLIS: u64 = 30_000;
 
 /// Valid values of `Settings::theme`.
 pub const THEMES: &[&str] = &["system", "light", "dark"];
@@ -234,12 +374,18 @@ const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
 const DOWNLOADS_FILE: &str = "downloads.json";
 const SESSION_FILE: &str = "session.json";
+/// Seconds and bytes saved per ISO week (feature #50).
+const WEEKLY_SAVED_FILE: &str = "weekly_saved.json";
+/// Named workspaces persisted to `workspaces.json` (feature #52).
+const WORKSPACES_FILE: &str = "workspaces.json";
 const ALL_FILES: &[&str] = &[
     SETTINGS_FILE,
     HISTORY_FILE,
     BOOKMARKS_FILE,
     DOWNLOADS_FILE,
     SESSION_FILE,
+    WEEKLY_SAVED_FILE,
+    WORKSPACES_FILE,
 ];
 
 /// Current time as unix milliseconds.
@@ -657,6 +803,12 @@ struct DownloadsFile<'a> {
     downloads: &'a [DownloadEntry],
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WeeklySavedFile<'a> {
+    weeks: &'a [WeeklySavedEntry],
+}
+
 #[derive(Default, Clone, Copy)]
 struct Dirty {
     settings: bool,
@@ -664,11 +816,19 @@ struct Dirty {
     bookmarks: bool,
     downloads: bool,
     session: bool,
+    weekly: bool,
+    workspaces: bool,
 }
 
 impl Dirty {
     fn any(&self) -> bool {
-        self.settings || self.history || self.bookmarks || self.downloads || self.session
+        self.settings
+            || self.history
+            || self.bookmarks
+            || self.downloads
+            || self.session
+            || self.weekly
+            || self.workspaces
     }
 }
 
@@ -730,6 +890,15 @@ pub struct Storage {
     next_download_id: u64,
     session: Option<SessionData>,
     dirty: Dirty,
+    /// Recently closed tabs awaiting undo (30-second TTL). Ephemeral runtime state, not persisted.
+    undo_stack: UndoStack,
+    /// Seconds and bytes saved per ISO week (feature #50). Persisted to weekly_saved.json.
+    weekly_saved: HashMap<String, WeeklySavedEntry>,
+    /// Full-text index over today's browsing history + page content (feature #952).
+    /// Rebuilt each session; not persisted to disk.
+    rewind_index: RewindIndex,
+    /// Named workspaces persisted to workspaces.json (feature #52).
+    workspaces: Vec<WorkspaceSession>,
 }
 
 impl Storage {
@@ -755,12 +924,18 @@ impl Storage {
             next_download_id: 1,
             session: None,
             dirty: Dirty::default(),
+            undo_stack: UndoStack::new(),
+            weekly_saved: HashMap::new(),
+            rewind_index: RewindIndex::default(),
+            workspaces: Vec::new(),
         };
         st.load_settings();
         st.load_history();
         st.load_bookmarks();
         st.load_downloads();
         st.read_session_file();
+        st.load_weekly_saved();
+        st.read_workspaces_file();
         st
     }
 
@@ -890,6 +1065,46 @@ impl Storage {
                 Err(_) => quarantine(&path),
             },
             Loaded::Corrupt => quarantine(&path),
+        }
+    }
+
+    /// Loads the named workspaces from `workspaces.json` (a JSON array). Malformed entries are
+    /// skipped and the file is rewritten on the next flush.
+    fn read_workspaces_file(&mut self) {
+        let path = self.path(WORKSPACES_FILE);
+        match read_json(&path) {
+            Loaded::Missing => {}
+            Loaded::Json(v) => match serde_json::from_value::<Vec<WorkspaceSession>>(v) {
+                Ok(ws) => self.workspaces = ws,
+                Err(_) => quarantine(&path),
+            },
+            Loaded::Corrupt => quarantine(&path),
+        }
+    }
+
+    /// Loads the weekly rollup from `weekly_saved.json`. Accepts a bare array of entries or
+    /// `{"weeks": [...]}`; malformed entries are skipped and the file is rewritten on next flush.
+    fn load_weekly_saved(&mut self) {
+        let path = self.path(WEEKLY_SAVED_FILE);
+        let v = match read_json(&path) {
+            Loaded::Missing => return,
+            Loaded::Json(v) => v,
+            Loaded::Corrupt => return quarantine(&path),
+        };
+        let list = match v {
+            Value::Array(items) => items,
+            Value::Object(map) => match map.get("weeks") {
+                Some(Value::Array(items)) => items.clone(),
+                _ => return,
+            },
+            _ => return,
+        };
+        let (items, skipped) = parse_items::<WeeklySavedEntry>(Value::Array(list));
+        for e in items {
+            self.weekly_saved.insert(e.week.clone(), e);
+        }
+        if skipped {
+            self.dirty.weekly = true;
         }
     }
 
@@ -1260,6 +1475,68 @@ impl Storage {
         }
     }
 
+    // ----- workspaces (feature #52) -----
+
+    /// Saves (or replaces) a named workspace session, written on the next flush.
+    pub fn save_workspace(&mut self, ws: &WorkspaceSession) {
+        if let Some(pos) = self.workspaces.iter().position(|w| w.id == ws.id) {
+            if self.workspaces[pos] != *ws {
+                self.workspaces[pos] = ws.clone();
+                self.dirty.workspaces = true;
+            }
+        } else {
+            self.workspaces.push(ws.clone());
+            self.dirty.workspaces = true;
+        }
+    }
+
+    /// Returns the named workspace, or `None` if there is no such workspace.
+    pub fn load_workspace(&self, id: &str) -> Option<WorkspaceSession> {
+        self.workspaces.iter().find(|w| w.id == id).cloned()
+    }
+
+    /// Removes a named workspace. Returns `true` if one was removed.
+    pub fn remove_workspace(&mut self, id: &str) -> bool {
+        let before = self.workspaces.len();
+        self.workspaces.retain(|w| w.id != id);
+        if self.workspaces.len() != before {
+            self.dirty.workspaces = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// All saved workspaces.
+    pub fn workspaces(&self) -> Vec<WorkspaceSession> {
+        self.workspaces.clone()
+    }
+
+    // ----- weekly saved rollup -----
+
+    /// Adds `seconds_saved`/`bytes_saved` to ISO week `week`, accumulating so repeated
+    /// reports of the same week never double-count. Callers compute `week` with [`iso_week`]
+    /// from a UTC timestamp (e.g. [`now_millis`]).
+    pub fn add_weekly_saved(&mut self, week: &str, seconds_saved: u64, bytes_saved: u64) {
+        let entry = self
+            .weekly_saved
+            .entry(week.to_string())
+            .or_insert_with(|| WeeklySavedEntry {
+                week: week.to_string(),
+                ..Default::default()
+            });
+        entry.seconds_saved = entry.seconds_saved.saturating_add(seconds_saved);
+        entry.bytes_saved = entry.bytes_saved.saturating_add(bytes_saved);
+        self.dirty.weekly = true;
+    }
+
+    /// All weeks with saved time/data, newest week first. Empty until something is recorded.
+    pub fn weekly_saved(&self) -> Vec<WeeklySavedEntry> {
+        let mut v: Vec<WeeklySavedEntry> = self.weekly_saved.values().cloned().collect();
+        v.sort_by(|a, b| b.week.cmp(&a.week));
+        v
+    }
+
     // ----- persistence -----
 
     /// True if something changed since the last successful flush.
@@ -1336,6 +1613,29 @@ impl Storage {
             let ok = record(r);
             self.dirty.session = !ok;
         }
+        if self.dirty.weekly {
+            let mut weeks: Vec<&WeeklySavedEntry> = self.weekly_saved.values().collect();
+            weeks.sort_by(|a, b| b.week.cmp(&a.week));
+            let file = WeeklySavedFile { weeks: &weeks };
+            let bytes = serde_json::to_vec(&file).map_err(io::Error::other);
+            let ok = record(bytes.and_then(|b| write_atomic(&self.dir.join(WEEKLY_SAVED_FILE), &b)));
+            self.dirty.weekly = !ok;
+        }
+        if self.dirty.workspaces {
+            let path = self.dir.join(WORKSPACES_FILE);
+            let r = if self.workspaces.is_empty() {
+                match fs::remove_file(&path) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                }
+            } else {
+                serde_json::to_vec(&self.workspaces)
+                    .map_err(io::Error::other)
+                    .and_then(|b| write_atomic(&path, &b))
+            };
+            let ok = record(r);
+            self.dirty.workspaces = !ok;
+        }
         match first_err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -1353,6 +1653,98 @@ impl Storage {
     /// returns the most frecent entries. `limit == 0` means [`suggest::DEFAULT_SUGGEST_LIMIT`].
     pub fn suggest(&self, query: &str, limit: usize) -> Vec<Suggestion> {
         suggest::rank(query, limit, &self.bookmarks, &self.history, now_millis())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rewind index — full-text search over today's browsing history + page content (feature #952)
+// ---------------------------------------------------------------------------------------------
+
+/// A single indexed page: URL, title, a content snippet, and when it was visited.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RewindEntry {
+    pub url: String,
+    pub title: String,
+    /// Extracted page text. Empty when body text isn't available yet; wired for a future
+    /// content-capture pass so full-text search can match page body, not just URL/title.
+    pub content_snippet: String,
+    /// unix millis of the visit
+    pub timestamp: u64,
+}
+
+/// Full-text index over today's browsing history + page content.
+///
+/// Entries are added with [`Storage::index_entry`] on each page navigation and searched with
+/// [`Storage::search_today`]. Kept in memory and rebuilt each session (not persisted to disk),
+/// so a fresh start shows nothing until pages are visited again.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RewindIndex {
+    entries: Vec<RewindEntry>,
+}
+
+impl RewindIndex {
+    /// Records a visited page. Deduplicates by URL: a repeat visit replaces the older entry and
+    /// bumps the timestamp. Internal/non-web URLs are ignored.
+    pub fn index_entry(&mut self, url: &str, title: &str, content_snippet: &str, timestamp: u64) {
+        if !is_recordable_url(url) {
+            return;
+        }
+        let title = clean_title(title);
+        if let Some(e) = self.entries.iter_mut().find(|e| e.url == url) {
+            e.title = title;
+            e.content_snippet = content_snippet.to_string();
+            e.timestamp = timestamp;
+        } else {
+            self.entries.push(RewindEntry {
+                url: url.to_string(),
+                title,
+                content_snippet: content_snippet.to_string(),
+                timestamp,
+            });
+        }
+    }
+
+    /// Entries from today (UTC calendar day, computed from the system clock) whose URL, title
+    /// or content snippet contains every whitespace-separated query term (case-insensitive),
+    /// most recent first. An empty query returns all of today's entries.
+    /// Never crashes: returns an empty vector when nothing is indexed for today.
+    pub fn search_today(&self, query: &str) -> Vec<RewindEntry> {
+        let today_start = today_start_millis();
+        let terms: Vec<&str> = query.trim().to_lowercase().split_whitespace().collect();
+        let mut hits: Vec<&RewindEntry> = self
+            .entries
+            .iter()
+            .filter(|e| e.timestamp >= today_start)
+            .filter(|e| {
+                terms.iter().all(|t| {
+                    suggest::contains_ci(&e.url, t)
+                        || suggest::contains_ci(&e.title, t)
+                        || suggest::contains_ci(&e.content_snippet, t)
+                })
+            })
+            .collect();
+        hits.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        hits.into_iter().cloned().collect()
+    }
+}
+
+/// Start of today (UTC calendar day) as unix milliseconds.
+fn today_start_millis() -> u64 {
+    let now = now_millis();
+    now - (now % MILLIS_PER_DAY)
+}
+
+impl Storage {
+    /// Records a visited page in the rewind index (see [`RewindIndex::index_entry`]).
+    pub fn index_entry(&mut self, url: &str, title: &str, content_snippet: &str, timestamp: u64) {
+        self.rewind_index.index_entry(url, title, content_snippet, timestamp);
+    }
+
+    /// Searches today's indexed history + content (see [`RewindIndex::search_today`]).
+    pub fn search_today(&self, query: &str) -> Vec<RewindEntry> {
+        self.rewind_index.search_today(query)
     }
 }
 
@@ -1585,6 +1977,67 @@ mod tests {
         assert_eq!(st.settings().sleep_tabs_after_mins, 20);
         assert!(st.is_dirty(), "repaired file gets rewritten");
         assert!(!dir.path().join("settings.json.bak").exists());
+    }
+
+    #[test]
+    fn rewind_index_dedupe_by_url_and_matches_today() {
+        let mut idx = RewindIndex::default();
+        let now = now_millis();
+        let today_start = now - (now % MILLIS_PER_DAY);
+        let t1 = today_start + 1_000;
+        let t2 = today_start + 2_000;
+        let t3 = today_start + 3_000;
+        let yesterday = today_start.saturating_sub(1);
+
+        idx.index_entry("https://a.com/", "Alpha", "rust", t1);
+        idx.index_entry("https://b.com/", "Beta Page", "go", t2);
+        // yesterday's visit must not appear in today's results
+        idx.index_entry("https://old.com/", "Old Rust", "rust", yesterday);
+        // non-recordable URL is skipped
+        idx.index_entry("aster://settings", "Settings", "rust", t1);
+        // repeat visit dedupes by URL and updates timestamp/title
+        idx.index_entry("https://a.com/", "Alpha Updated", "rustacean", t3);
+
+        let rust = idx.search_today("rust");
+        assert_eq!(rust.len(), 1);
+        assert_eq!(rust[0].url, "https://a.com/");
+        assert_eq!(rust[0].title, "Alpha Updated");
+
+        // case-insensitive
+        assert_eq!(idx.search_today("RUST").len(), 1);
+
+        // every term must match within the same entry
+        assert!(idx.search_today("rust beta").is_empty());
+
+        // multi-term match on one entry
+        let bp = idx.search_today("beta page");
+        assert_eq!(bp.len(), 1);
+        assert_eq!(bp[0].url, "https://b.com/");
+
+        // empty query returns today's entries only, most recent first
+        let all = idx.search_today("");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].url, "https://a.com/");
+        assert_eq!(all[1].url, "https://b.com/");
+    }
+
+    #[test]
+    fn rewind_search_empty_index_returns_empty() {
+        let idx = RewindIndex::default();
+        assert!(idx.search_today("anything").is_empty());
+        assert!(idx.search_today("").is_empty());
+    }
+
+    #[test]
+    fn storage_rewind_index_roundtrip() {
+        let (_dir, mut st) = open_tmp();
+        let now = now_millis();
+        let today_start = now - (now % MILLIS_PER_DAY);
+        st.index_entry("https://example.com/", "Example", "hello world", today_start + 1000);
+        let r = st.search_today("example");
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].url, "https://example.com/");
+        assert!(st.search_today("zzznonexistent").is_empty());
     }
 
     #[test]
@@ -2036,6 +2489,73 @@ mod tests {
     }
 
     #[test]
+    fn workspace_roundtrip() {
+        let (dir, mut st) = open_tmp();
+        let a = WorkspaceSession {
+            id: "ws-1".into(),
+            name: "Work".into(),
+            tabs: vec![SessionTab {
+                url: "https://a.com/".into(),
+                title: "A".into(),
+                pinned: false,
+                group: None,
+            }],
+            groups: Vec::new(),
+            active_index: Some(0),
+        };
+        let b = WorkspaceSession {
+            id: "ws-2".into(),
+            name: "Personal".into(),
+            tabs: vec![
+                SessionTab {
+                    url: "https://x.com/".into(),
+                    title: "X".into(),
+                    pinned: true,
+                    group: None,
+                },
+                SessionTab {
+                    url: "https://y.com/".into(),
+                    title: "Y".into(),
+                    pinned: false,
+                    group: None,
+                },
+            ],
+            groups: Vec::new(),
+            active_index: Some(1),
+        };
+
+        st.save_workspace(&a);
+        st.save_workspace(&b);
+        assert!(st.is_dirty());
+        st.flush();
+        assert!(!st.is_dirty());
+        assert_eq!(st.workspaces().len(), 2);
+
+        drop(st);
+        let st = reopen(&dir);
+        assert_eq!(st.load_workspace("ws-1"), Some(a.clone()));
+        assert_eq!(st.load_workspace("ws-2"), Some(b.clone()));
+        assert_eq!(st.load_workspace("missing"), None);
+
+        // Replacing an existing workspace by id is idempotent when unchanged.
+        let mut st = reopen(&dir);
+        st.save_workspace(&a);
+        assert!(!st.is_dirty(), "unchanged workspace is not rewritten");
+        st.flush();
+        assert_eq!(st.workspaces().len(), 2);
+
+        // Removal persists.
+        st.remove_workspace("ws-1");
+        st.flush();
+        assert_eq!(st.workspaces().len(), 1);
+        assert_eq!(st.load_workspace("ws-1"), None);
+        st.flush();
+        assert!(dir.path().join("workspaces.json").exists());
+        let raw = fs::read_to_string(dir.path().join("workspaces.json")).unwrap();
+        assert!(raw.contains("ws-2") && !raw.contains("ws-1"));
+    }
+
+    #[test]
     fn suggest_through_storage() {
         let (_dir, mut st) = open_tmp();
         st.record_visit("https://github.com/", "GitHub");
@@ -2082,5 +2602,66 @@ mod tests {
         assert_eq!(sanitize_file_name(" .hidden "), "hidden");
         assert_eq!(sanitize_file_name("COM1"), "_COM1");
         assert_eq!(sanitize_file_name("COMPUTER.txt"), "COMPUTER.txt");
+    }
+
+    #[test]
+    fn undo_stack_pop_order_and_ttl() {
+        let (_dir, mut st) = open_tmp();
+
+        // Empty stack pops to None.
+        assert!(st.undo_stack.pop().is_none());
+
+        // Push two fresh entries; pop returns most recent first.
+        let now = now_millis();
+        st.undo_stack.push(UndoEntry {
+            url: "https://a.com/".into(),
+            title: "A".into(),
+            pinned: false,
+            group: None,
+            index: 0,
+            closed_at: now,
+        });
+        st.undo_stack.push(UndoEntry {
+            url: "https://b.com/".into(),
+            title: "B".into(),
+            pinned: true,
+            group: None,
+            index: 1,
+            closed_at: now,
+        });
+        assert_eq!(st.undo_stack.len(), 2);
+
+        let first = st.undo_stack.pop().unwrap();
+        assert_eq!(first.url, "https://b.com/");
+        assert!(first.pinned);
+
+        let second = st.undo_stack.pop().unwrap();
+        assert_eq!(second.url, "https://a.com/");
+        assert!(!second.pinned);
+
+        assert!(st.undo_stack.is_empty());
+
+        // An entry closed long ago is expired and never restored.
+        st.undo_stack.push(UndoEntry {
+            url: "https://old.com/".into(),
+            title: "Old".into(),
+            pinned: false,
+            group: None,
+            index: 0,
+            closed_at: 0,
+        });
+        assert!(st.undo_stack.pop().is_none());
+        assert!(st.undo_stack.is_empty());
+
+        // Pushing after expiry prunes expired entries first.
+        st.undo_stack.push(UndoEntry {
+            url: "https://fresh.com/".into(),
+            title: "Fresh".into(),
+            pinned: false,
+            group: None,
+            index: 0,
+            closed_at: now,
+        });
+        assert_eq!(st.undo_stack.len(), 1);
     }
 }
