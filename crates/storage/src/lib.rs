@@ -210,6 +210,16 @@ pub struct WorkspaceSession {
     pub active_index: Option<usize>,
 }
 
+/// One site's money-saved estimate: blocked tracker count and derived USD value (feature #590).
+/// `usd` is `count * USD_PER_TRACKER`; stored as blocked counts and recomputed on read.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneySavedEntry {
+    pub site: String,
+    pub count: u64,
+    pub usd: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Suggestion {
@@ -824,6 +834,7 @@ struct Dirty {
     session: bool,
     weekly: bool,
     workspaces: bool,
+    money: bool,
 }
 
 impl Dirty {
@@ -835,6 +846,7 @@ impl Dirty {
             || self.session
             || self.weekly
             || self.workspaces
+            || self.money
     }
 }
 
@@ -905,6 +917,8 @@ pub struct Storage {
     rewind_index: RewindIndex,
     /// Named workspaces persisted to workspaces.json (feature #52).
     workspaces: Vec<WorkspaceSession>,
+    /// Per-site blocked tracker counts for the money-saved estimate (feature #590).
+    money_saved: HashMap<String, u64>,
 }
 
 impl Storage {
@@ -934,6 +948,7 @@ impl Storage {
             weekly_saved: HashMap::new(),
             rewind_index: RewindIndex::default(),
             workspaces: Vec::new(),
+            money_saved: HashMap::new(),
         };
         st.load_settings();
         st.load_history();
@@ -942,6 +957,7 @@ impl Storage {
         st.read_session_file();
         st.load_weekly_saved();
         st.read_workspaces_file();
+        st.load_money_saved();
         st
     }
 
@@ -1085,6 +1101,23 @@ impl Storage {
                 Err(_) => quarantine(&path),
             },
             Loaded::Corrupt => quarantine(&path),
+        }
+    }
+
+    /// Loads per-site blocked tracker counts from `money_saved.json` (a JSON object of
+    /// `{"site": count, ...}`). Non-numeric values are skipped.
+    fn load_money_saved(&mut self) {
+        let path = self.path(MONEY_SAVED_FILE);
+        match read_json(&path) {
+            Loaded::Missing => {}
+            Loaded::Json(v @ Value::Object(_)) => {
+                for (site, v) in v {
+                    if let Some(count) = v.as_u64() {
+                        self.money_saved.insert(site, count);
+                    }
+                }
+            }
+            Loaded::Json(_) | Loaded::Corrupt => quarantine(&path),
         }
     }
 
@@ -1518,6 +1551,35 @@ impl Storage {
         self.workspaces.clone()
     }
 
+    // ----- money saved -----
+
+    /// Records `count` blocked trackers for `site` (feature #590). Accumulates across calls.
+    pub fn add_blocked(&mut self, site: &str, count: u64) {
+        let entry = self.money_saved.entry(site.to_string()).or_insert(0);
+        *entry = entry.saturating_add(count);
+        self.dirty.money = true;
+    }
+
+    /// Grand-total money-saved estimate in USD (feature #590).
+    pub fn money_saved_total(&self) -> f64 {
+        usd_for(self.money_saved.values().sum())
+    }
+
+    /// Per-site money-saved breakdown, sorted by blocked count descending (feature #590).
+    pub fn money_saved_by_site(&self) -> Vec<MoneySavedEntry> {
+        let mut entries: Vec<MoneySavedEntry> = self
+            .money_saved
+            .iter()
+            .map(|(site, count)| MoneySavedEntry {
+                site: site.clone(),
+                count: *count,
+                usd: usd_for(*count),
+            })
+            .collect();
+        entries.sort_by(|a, b| b.count.cmp(&a.count));
+        entries
+    }
+
     // ----- weekly saved rollup -----
 
     /// Adds `seconds_saved`/`bytes_saved` to ISO week `week`, accumulating so repeated
@@ -1642,6 +1704,21 @@ impl Storage {
             let ok = record(r);
             self.dirty.workspaces = !ok;
         }
+        if self.dirty.money {
+            let path = self.dir.join(MONEY_SAVED_FILE);
+            let r = if self.money_saved.is_empty() {
+                match fs::remove_file(&path) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                }
+            } else {
+                serde_json::to_vec(&self.money_saved)
+                    .map_err(io::Error::other)
+                    .and_then(|b| write_atomic(&path, &b))
+            };
+            let ok = record(r);
+            self.dirty.money = !ok;
+        }
         match first_err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -1741,6 +1818,11 @@ impl RewindIndex {
 fn today_start_millis() -> u64 {
     let now = now_millis();
     now - (now % MILLIS_PER_DAY)
+}
+
+/// Estimated USD for `count` blocked trackers (feature #590).
+fn usd_for(count: u64) -> f64 {
+    count as f64 * USD_PER_TRACKER
 }
 
 impl Storage {
