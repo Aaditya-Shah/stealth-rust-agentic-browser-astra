@@ -360,6 +360,9 @@ pub const MILLIS_PER_DAY: u64 = 24 * 60 * 60 * 1000;
 /// How long a closed tab stays on the undo stack before it can no longer be restored.
 pub const UNDO_TTL_MILLIS: u64 = 30_000;
 
+/// Estimated USD value of one blocked tracker (feature #590).
+pub const USD_PER_TRACKER: f64 = 55_000.0 / (1024.0 * 1024.0 * 1024.0) * 8.0;
+
 /// Valid values of `Settings::theme`.
 pub const THEMES: &[&str] = &["system", "light", "dark"];
 /// Valid values of `Settings::sidebar_side`.
@@ -378,6 +381,8 @@ const SESSION_FILE: &str = "session.json";
 const WEEKLY_SAVED_FILE: &str = "weekly_saved.json";
 /// Named workspaces persisted to `workspaces.json` (feature #52).
 const WORKSPACES_FILE: &str = "workspaces.json";
+/// Per-site blocked tracker counts for the money-saved estimate (feature #590).
+const MONEY_SAVED_FILE: &str = "money_saved.json";
 const ALL_FILES: &[&str] = &[
     SETTINGS_FILE,
     HISTORY_FILE,
@@ -386,6 +391,7 @@ const ALL_FILES: &[&str] = &[
     SESSION_FILE,
     WEEKLY_SAVED_FILE,
     WORKSPACES_FILE,
+    MONEY_SAVED_FILE,
 ];
 
 /// Current time as unix milliseconds.
@@ -1614,7 +1620,7 @@ impl Storage {
             self.dirty.session = !ok;
         }
         if self.dirty.weekly {
-            let mut weeks: Vec<&WeeklySavedEntry> = self.weekly_saved.values().collect();
+            let mut weeks: Vec<WeeklySavedEntry> = self.weekly_saved.values().cloned().collect();
             weeks.sort_by(|a, b| b.week.cmp(&a.week));
             let file = WeeklySavedFile { weeks: &weeks };
             let bytes = serde_json::to_vec(&file).map_err(io::Error::other);
@@ -1712,7 +1718,8 @@ impl RewindIndex {
     /// Never crashes: returns an empty vector when nothing is indexed for today.
     pub fn search_today(&self, query: &str) -> Vec<RewindEntry> {
         let today_start = today_start_millis();
-        let terms: Vec<&str> = query.trim().to_lowercase().split_whitespace().collect();
+        let lowered = query.trim().to_lowercase();
+        let terms: Vec<&str> = lowered.split_whitespace().collect();
         let mut hits: Vec<&RewindEntry> = self
             .entries
             .iter()
@@ -2663,5 +2670,55 @@ mod tests {
             closed_at: now,
         });
         assert_eq!(st.undo_stack.len(), 1);
+    }
+
+    #[test]
+    fn iso_week_matches_known_dates() {
+        // 2024-01-01 (Monday) is in ISO week 1 of 2024.
+        assert_eq!(iso_week(1_704_067_200_000), "2024-W01");
+        // 2023-12-31 (Sunday) belongs to 2024-W01 (week whose Thursday is Jan 4 2024).
+        assert_eq!(iso_week(1_703_980_800_000), "2024-W01");
+        // 2024-12-29 (Sunday) belongs to 2025-W01 (week whose Thursday is Jan 2 2025).
+        assert_eq!(iso_week(1_735_430_400_000), "2025-W01");
+        // 2025-01-01 (Wednesday) is in 2025-W01.
+        assert_eq!(iso_week(1_735_689_600_000), "2025-W01");
+        // 2026-01-01 (Thursday) is in 2026-W01.
+        assert_eq!(iso_week(1_767_225_600_000), "2026-W01");
+        // 2026 starts on Thursday, so it has 53 weeks; Dec 31 is Thursday of week 53.
+        assert_eq!(iso_week(1_798_675_200_000), "2026-W53");
+    }
+
+    #[test]
+    fn weekly_saved_accumulates_and_sorts_newest_first() {
+        let (_dir, mut st) = open_tmp();
+        st.add_weekly_saved("2026-W50", 100, 1000);
+        st.add_weekly_saved("2026-W51", 200, 2000);
+        // Same week accumulates instead of double-counting.
+        st.add_weekly_saved("2026-W50", 50, 500);
+        let weeks = st.weekly_saved();
+        assert_eq!(weeks.len(), 2);
+        assert_eq!(weeks[0].week, "2026-W51");
+        assert_eq!(weeks[0].seconds_saved, 200);
+        assert_eq!(weeks[0].bytes_saved, 2000);
+        assert_eq!(weeks[1].week, "2026-W50");
+        assert_eq!(weeks[1].seconds_saved, 150);
+        assert_eq!(weeks[1].bytes_saved, 1500);
+    }
+
+    #[test]
+    fn weekly_saved_roundtrips_to_disk() {
+        let dir = TempDir::new().unwrap();
+        {
+            let mut st = Storage::open(dir.path().to_path_buf());
+            st.add_weekly_saved("2026-W50", 100, 1000);
+            st.flush();
+            assert!(!st.is_dirty());
+        }
+        let st = reopen(&dir);
+        let weeks = st.weekly_saved();
+        assert_eq!(weeks.len(), 1);
+        assert_eq!(weeks[0].week, "2026-W50");
+        assert_eq!(weeks[0].seconds_saved, 100);
+        assert_eq!(weeks[0].bytes_saved, 1000);
     }
 }
