@@ -2870,31 +2870,42 @@ function pageInsights(el) {
 /* ------------------------------------------------------------ rewind */
 function pageRewind(el) {
   el.innerHTML = `<div class="ip"><div class="ip-wrap">${pageHeader('clock', GRAD.indigo, 'Rewind', '<span class="js-count">Loading…</span>',
-    `<div class="ip-search">${icon('search')}<input class="field" type="search" placeholder="Find anything you’ve seen today" spellcheck="false"></div>`)}
+    `<div class="ip-search">${icon('search')}<form class="rw-form"><input class="field" type="search" placeholder="Find anything you’ve seen today" spellcheck="false" autocomplete="off"></form></div>`)}
     <div class="js-list"></div></div></div>`;
-  const list = $('.js-list', el), input = $('input', el);
+  const list = $('.js-list', el), input = $('input', el), count = $('.js-count', el);
   const visitOf = (e) => (e.lastVisit != null ? e.lastVisit : e.last_visit) || 0;
   let today = [];
-  const draw = () => {
-    const q = input.value.trim().toLowerCase();
-    const items = today.filter((e) => !q || (e.title || '').toLowerCase().includes(q) || (e.url || '').toLowerCase().includes(q));
+  let timer = null;
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const todayOnly = (e) => visitOf(e) >= startOfToday();
+  const render = (items) => {
+    const q = input.value.trim();
     if (!items.length) {
       list.className = 'js-list';
       list.innerHTML = `<div class="empty-state">${icon('clock')}<h3>${q ? 'No matches today' : 'Nothing yet today'}</h3>` +
         `<p>${q ? 'Try a different search.' : 'Nothing yet today — come back after you’ve browsed.'}</p></div>`;
     } else {
       list.className = 'js-list';
-      list.innerHTML = `<div class="card" style="padding:4px">` + items.map((e) =>
-        `<div class="hrow" data-url="${esc(e.url)}"><span class="time">${esc(fmtTime(visitOf(e)))}</span>${favHTML(e.url, null, e.title)}` +
-        `<span class="h-title">${highlight(e.title || e.url, input.value)}</span><span class="h-host">${esc(hostOf(e.url))}</span></div>`).join('') + `</div>`;
+      list.innerHTML = `<div class="card" style="padding:4px">` + items.map((e) => {
+        const url = e.url || '', title = e.title || url;
+        return `<div class="hrow rw" data-url="${esc(url)}"><span class="time">${esc(fmtTime(visitOf(e)))}</span>${favHTML(url, null, title)}` +
+          `<div class="rw-body"><div class="rw-title">${highlight(title, q)}</div><div class="rw-sub">${esc(url)}</div></div>` +
+          `<span class="h-host">${esc(hostOf(url))}</span></div>`;
+      }).join('') + `</div>`;
     }
-    $('.js-count', el).textContent = today.length ? `${fmtNum(items.length)} page${items.length === 1 ? '' : 's'}${q ? ' found' : ' today'}` : 'Nothing yet today';
+    count.textContent = today.length ? `${fmtNum(items.length)} page${items.length === 1 ? '' : 's'}${q ? ' found' : ' today'}` : 'Nothing yet today';
   };
-  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const fetchResults = (q) => {
+    request('history', { query: q, limit: 1000 }).then((d) => {
+      const items = (d || []).filter(todayOnly).sort((a, b) => visitOf(b) - visitOf(a));
+      render(items);
+    }).catch(() => { render([]); });
+  };
   request('history', { query: '', limit: 1000 })
-    .then((d) => { const start = startOfToday(); today = (d || []).filter((e) => visitOf(e) >= start).sort((a, b) => visitOf(b) - visitOf(a)); draw(); })
-    .catch(() => { today = []; draw(); });
-  input.addEventListener('input', draw);
+    .then((d) => { today = (d || []).filter(todayOnly).sort((a, b) => visitOf(b) - visitOf(a)); render(today); })
+    .catch(() => { today = []; render([]); });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => fetchResults(input.value.trim()), 150); });
+  el.addEventListener('submit', (e) => { if (!e.target.closest('.rw-form')) return; e.preventDefault(); clearTimeout(timer); send('RewindSearch', { query: input.value.trim() }); fetchResults(input.value.trim()); });
   const click = (e) => { const r = e.target.closest('.hrow'); if (!r) return; openFromPage(r.dataset.url, e); };
   el.addEventListener('click', click); el.addEventListener('auxclick', click);
   return {};
