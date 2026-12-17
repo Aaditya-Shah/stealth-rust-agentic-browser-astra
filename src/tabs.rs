@@ -45,6 +45,8 @@ pub struct GroupInfo {
     pub name: String,
     pub color: String,
     pub collapsed: bool,
+    /// The workspace this group belongs to (feature #52).
+    pub workspace: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -61,6 +63,7 @@ pub struct StateInfo<'a> {
     pub tabs: Vec<&'a TabInfo>,
     pub groups: &'a [GroupInfo],
     pub active_id: Option<TabId>,
+    pub active_workspace: Option<String>,
     pub focus_mode: bool,
     pub is_maximized: bool,
     pub platform: &'static str,
@@ -213,6 +216,8 @@ pub struct TabModel {
     pub groups: Vec<GroupInfo>,
     pub active: Option<TabId>,
     pub closed: Vec<ClosedTab>,
+    /// The id of the workspace whose tabs/groups are currently loaded (feature #52).
+    pub workspace: Option<String>,
     next_tab_id: TabId,
     next_group_id: GroupId,
 }
@@ -230,6 +235,7 @@ impl TabModel {
             groups: Vec::new(),
             active: None,
             closed: Vec::new(),
+            workspace: None,
             next_tab_id: 1,
             next_group_id: 1,
         }
@@ -260,6 +266,17 @@ impl TabModel {
     pub fn active_tab_mut(&mut self) -> Option<&mut Tab> {
         let id = self.active?;
         self.get_mut(id)
+    }
+
+    /// The id of the workspace whose tabs/groups are currently loaded.
+    pub fn workspace(&self) -> Option<&str> {
+        self.workspace.as_deref()
+    }
+
+    /// Sets the current workspace id. Callers are responsible for saving/loading the
+    /// workspace's tabs around a switch (session persistence).
+    pub fn set_workspace(&mut self, id: &str) {
+        self.workspace = Some(id.to_string());
     }
 
     /// Inserts a tab. Pinned tabs stay before unpinned ones. Returns the index.
@@ -336,7 +353,13 @@ impl TabModel {
     pub fn create_group(&mut self, name: String, color: String) -> GroupId {
         let id = self.next_group_id;
         self.next_group_id += 1;
-        self.groups.push(GroupInfo { id, name, color, collapsed: false });
+        self.groups.push(GroupInfo {
+            id,
+            name,
+            color,
+            collapsed: false,
+            workspace: self.workspace.clone(),
+        });
         id
     }
 
