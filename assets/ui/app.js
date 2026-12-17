@@ -1350,6 +1350,19 @@ function shieldMenu(anchor) {
     { label: 'Privacy Settings…', icon: 'gear', run: () => openInternal('settings', 'privacy') },
   ], 0, 0, { anchor, alignRight: true });
 }
+function workspaceMenu(anchor) {
+  const activeId = S.activeWorkspaceId;
+  Menu.show([
+    { head: 'Workspaces' },
+    ...(S.workspaces || []).map((w) => ({
+      label: w.name,
+      check: w.id === activeId,
+      run: () => { Menu.close(); send('WorkspaceSwitch', { id: w.id }); },
+    })),
+    { sep: true },
+    { label: 'New Workspace…', icon: 'plus', run: () => { Menu.close(); createWorkspaceDialog(); } },
+  ], 0, 0, { anchor, alignRight: true });
+}
 function copyText(text) {
   const ok = () => toast('Link copied', 'success');
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, () => fallbackCopy(text, ok));
@@ -1387,6 +1400,29 @@ function confirmDialog({ title, text, ok = 'OK', cancel = 'Cancel', danger, icon
     $('.scrim', wrap).onclick = () => Dialog.close(false);
     setTimeout(() => $('[data-d="1"]', d).focus(), 30);
   });
+}
+function createWorkspaceDialog() {
+  const d = $('#dialog');
+  const wrap = $('#dialog-wrap');
+  d.innerHTML = `<div class="d-icon" style="background:linear-gradient(160deg,rgba(var(--accent-rgb),.8),var(--accent))">${icon('plus')}</div>` +
+    `<h3>New Workspace</h3><p>Give your new workspace a name.</p>` +
+    `<div class="d-actions"><input id="ws-name" type="text" spellcheck="false" placeholder="e.g. Work, Personal" autofocus>` +
+    `<button class="btn" data-d="0">Cancel</button><button class="btn primary" data-d="1">Create</button></div>`;
+  wrap.hidden = false; wrap.classList.remove('closing');
+  Dialog.open = true;
+  hideContent('dialog', true);
+  const input = $('#ws-name');
+  const done = (commit) => {
+    Dialog.close(commit);
+    if (!commit) return;
+    const name = input.value.trim();
+    if (!name) { toast('Workspace name is required', 'error'); return; }
+    send('WorkspaceCreate', { name });
+  };
+  d.onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) done(b.dataset.d === '1'); };
+  $('.scrim', wrap).onclick = () => done(false);
+  input.onkeydown = (e) => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };
+  setTimeout(() => input.focus(), 30);
 }
 
 /* ============================================================= toasts */
@@ -1792,6 +1828,7 @@ const COMMANDS = [
   { id: 'pin', label: 'Pin / Unpin Tab', icon: 'pin', color: 'c-orange', run: () => { const t = active(); if (t) send('pinTab', { id: t.id, pinned: !t.pinned }); } },
   { id: 'mute', label: 'Mute / Unmute Tab', icon: 'muted', color: 'c-gray', kw: 'sound audio silence', run: () => { const t = active(); if (t) send('muteTab', { id: t.id, muted: !t.muted }); } },
   { id: 'group', label: 'Add Tab to New Group', icon: 'layers', color: 'c-purple', kw: 'organize', run: () => { const t = active(); if (t && !t.pinned) newGroupWith([t.id]); } },
+  { id: 'workspaceCreate', label: 'New Workspace…', icon: 'workspace', color: 'c-purple', kw: 'workspace create new container', run: createWorkspaceDialog },
   { id: 'closeOthers', label: 'Close Other Tabs', icon: 'layers', color: 'c-gray', run: () => { const t = active(); if (t) send('closeOtherTabs', { id: t.id }); } },
   { id: 'sleep', label: 'Sleep Background Tabs', icon: 'moon', color: 'c-indigo', kw: 'memory free hibernate discard', run: sleepBackgroundTabs },
   { id: 'settings', label: 'Settings', icon: 'gear', color: 'c-gray', kbd: ['mod', ','], kw: 'preferences options', run: () => openInternal('settings') },
@@ -3102,6 +3139,12 @@ function installMock() {
   const params = new URLSearchParams(location.search);
   const svgFav = (bg, ch, fg = '#fff') => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='${bg}'/><text x='16' y='22.5' font-family='Helvetica,Arial,sans-serif' font-weight='700' font-size='17' fill='${fg}' text-anchor='middle'>${ch}</text></svg>`);
   let nid = 1, gid = 1, bid = 1;
+  let activeWorkspaceId = 'default';
+  const workspaces = [
+    { id: 'default', name: 'Default' },
+    { id: 'work', name: 'Work' },
+    { id: 'personal', name: 'Personal' },
+  ];
   const settings = {
     theme: params.get('theme') || 'system', accent: params.get('accent') || '#0A84FF', searchEngine: 'google', trackerBlocking: true,
     sleepTabsAfterMins: 20, restoreSession: true, sidebarVisible: params.get('sidebar') !== '0', sidebarSide: params.get('side') || 'left',
@@ -3204,6 +3247,7 @@ function installMock() {
   const out = (m) => setTimeout(() => window.Aster.receive(JSON.parse(JSON.stringify(m))), 0);
   const state = () => ({
     tabs: tabs.map((t) => Object.assign({}, t, { canGoBack: t.canGoBack && !t.url.startsWith('aster://') })), groups, activeId, focusMode, isMaximized: false,
+    workspaces, activeWorkspaceId,
     platform: params.get('platform') || (/Mac/.test(navigator.platform) ? 'macos' : /Win/.test(navigator.platform) ? 'windows' : 'linux'),
     memory: { awakeTabs: tabs.filter((t) => !t.sleeping).length, sleepingTabs: tabs.filter((t) => t.sleeping).length },
   });
@@ -3246,6 +3290,13 @@ function installMock() {
         case 'updateGroup': { const g = groups.find((x) => x.id === m.id); if (g) { ['name', 'color', 'collapsed'].forEach((k) => { if (m[k] !== undefined) g[k] = m[k]; }); pushState(); } break; }
         case 'removeGroup': { const i = groups.findIndex((x) => x.id === m.id); if (i >= 0) groups.splice(i, 1); tabs.forEach((x) => { if (x.group === m.id) x.group = null; }); pushState(); break; }
         case 'setTabGroup': if (t) { t.group = m.group; pushState(); } break;
+        case 'WorkspaceSwitch': { activeWorkspaceId = m.id; pushState(); break; }
+        case 'WorkspaceCreate': {
+          workspaces.push({ id: 'ws-' + Date.now(), name: m.name });
+          if (!activeWorkspaceId) activeWorkspaceId = workspaces[0].id;
+          pushState(); toast('Workspace "' + esc(m.name) + '" created', 'success');
+          break;
+        }
         case 'zoom': if (t) { t.zoom = clamp(Math.round((t.zoom + m.delta) * 10) / 10, 0.3, 3); out({ type: 'tab', tab: t }); } break;
         case 'zoomReset': if (t) { t.zoom = 1; out({ type: 'tab', tab: t }); } break;
         case 'findInPage': out({ type: 'find', matches: m.text.length > 6 ? 0 : (m.text.length * 7) % 23 }); break;
