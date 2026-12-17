@@ -66,6 +66,16 @@ top right on Windows, round GNOME-style buttons on Linux, and traffic lights onl
 - **Chrome extensions** (Windows): load unpacked folders, `.crx` files or Chrome Web Store
   links. They run inside WebView2 with real limits; see [Chrome extensions](#chrome-extensions).
 
+## Wave 1b
+
+Five new local-first features shipped in this wave:
+
+- **Undo close tab (#989)** — Closing a tab shows a 30-second undo toast; restore it with a keyboard shortcut before it disappears.
+- **Money saved report (#590)** — A Money Saved page tallies the trackers and ads blocked and the data saved, updated as you browse.
+- **Weekly Saved (#50)** — A Weekly Saved page surfaces your saved pages week by week so you can return to what you set aside.
+- **Rewind (#952)** — A Rewind page with a search bar shows today's results, letting you jump back to recently visited pages.
+- **Workspaces (#52)** — Workspaces let you group tabs and saved pages into separate named spaces you can switch between.
+
 ## Keyboard shortcuts
 
 Shortcuts work both in the interface and while a web page has focus. On Linux and Windows "Ctrl"
