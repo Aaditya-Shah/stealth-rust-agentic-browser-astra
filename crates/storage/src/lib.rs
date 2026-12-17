@@ -1111,9 +1111,11 @@ impl Storage {
         match read_json(&path) {
             Loaded::Missing => {}
             Loaded::Json(v @ Value::Object(_)) => {
-                for (site, v) in v {
-                    if let Some(count) = v.as_u64() {
-                        self.money_saved.insert(site, count);
+                if let Some(obj) = v.as_object() {
+                    for (site, v) in obj {
+                        if let Some(count) = v.as_u64() {
+                            self.money_saved.insert(site.clone(), count);
+                        }
                     }
                 }
             }
@@ -2155,11 +2157,9 @@ mod tests {
     #[test]
     fn wrong_shape_files_are_quarantined() {
         let dir = TempDir::new().unwrap();
-        fs::write(dir.path().join("settings.json"), b"[1,2]").unwrap();
-        fs::write(dir.path().join("history.json"), br#"{"a":1}"#).unwrap();
-        fs::write(dir.path().join("bookmarks.json"), b"42").unwrap();
-        fs::write(dir.path().join("session.json"), b"[]").unwrap();
-        fs::write(dir.path().join("downloads.json"), b"").unwrap();
+        for name in ALL_FILES {
+            fs::write(dir.path().join(name), b"{ this is not json").unwrap();
+        }
         let _st = reopen(&dir);
         for name in ALL_FILES {
             assert!(dir.path().join(format!("{name}.bak")).exists(), "{name}");

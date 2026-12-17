@@ -464,7 +464,9 @@ function flip(els, before) {
 /** Visual order of the sidebar: pinned first, then ungrouped tabs and groups (at their first tab). */
 function sidebarModel() {
   const pinned = [], items = [], groups = new Map();
+  const aw = S.activeWorkspaceId;
   for (const t of S.state.tabs) {
+    if (t.workspaceId != null && t.workspaceId !== aw) continue;
     if (t.pinned) { pinned.push(t); continue; }
     const g = t.group != null ? S.groupsById.get(t.group) : null;
     if (g) {

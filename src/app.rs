@@ -15,7 +15,7 @@ use aster_agentbridge::{BridgeCommand, BridgeConfig, BridgeReply, BridgeRequest,
 use aster_devtools::{self as devtools, ProxyConfig, ScanRequest};
 use aster_extensions::ExtensionManager;
 use aster_providers::{ProviderConfig, ProviderDef, Providers};
-use aster_storage::{now_millis, omnibox, SessionData, SessionGroup, SessionTab, Settings, Storage, UndoEntry};
+use aster_storage::{now_millis, omnibox, SessionData, SessionGroup, SessionTab, Settings, Storage, UndoEntry, WorkspaceSession};
 use serde_json::{json, Value};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, WindowEvent};
@@ -383,6 +383,7 @@ impl App {
                 name: g.name,
                 color: g.color,
                 collapsed: g.collapsed,
+                workspace: None,
             });
         }
         let zoom = self.storage.settings().default_zoom;
@@ -470,6 +471,48 @@ impl App {
         self.session_dirty_since = None;
     }
 
+    // ----- workspace helpers (#52) -----
+
+    /// Persists the current workspace's tabs/groups to storage, keeping its existing name.
+    /// Does nothing when no workspace is active.
+    fn save_current_workspace(&mut self) {
+        let Some(id) = self.model.workspace() else { return };
+        let Some(existing) = self.storage.load_workspace(id) else { return };
+        let data = self.session_data();
+        let updated = WorkspaceSession {
+            id: existing.id,
+            name: existing.name,
+            tabs: data.tabs,
+            groups: data.groups,
+            active_index: data.active_index,
+        };
+        self.storage.save_workspace(&updated);
+    }
+
+    /// Restores `ws` into the model (clearing the current tabs/groups first) and marks it as
+    /// the active workspace. Session persistence: the previous workspace was already saved by
+    /// the caller (`save_current_workspace`), so no tabs are lost.
+    fn restore_workspace(&mut self, ws: &WorkspaceSession) {
+        let data = SessionData {
+            tabs: ws.tabs.clone(),
+            groups: ws.groups.clone(),
+            active_index: ws.active_index,
+        };
+        self.restore_session(data);
+        self.model.set_workspace(&ws.id);
+    }
+
+    /// Returns a workspace id derived from `name`, unique among saved workspaces.
+    fn next_workspace_id(&self, name: &str) -> String {
+        let mut id = name.to_string();
+        let mut n = 1u64;
+        while self.storage.load_workspace(&id).is_some() {
+            n += 1;
+            id = format!("{name} {n}");
+        }
+        id
+    }
+
     fn request_exit(&mut self) {
         self.exit_requested = true;
     }
@@ -481,6 +524,7 @@ impl App {
         }
         self.shut_down = true;
         self.save_session();
+        self.save_current_workspace();
         self.storage.flush();
         for tab in &mut self.model.tabs {
             tab.webview = None;
@@ -595,6 +639,7 @@ impl App {
             tabs: self.model.tabs.iter().map(|t| &t.info).collect(),
             groups: &self.model.groups,
             active_id: self.model.active,
+            active_workspace: self.model.workspace().map(String::from),
             focus_mode: self.focus_mode,
             is_maximized: self.is_maximized,
             platform: platform::PLATFORM,
@@ -1965,6 +2010,52 @@ impl App {
             }
             UiCommand::ReadAloud => {
                 self.run_on_active_page(content_script::READ_ALOUD, "Open a web page to read it aloud")
+            }
+
+            // ---------------------------------------------------------------- v0.2: workspaces (#52)
+            UiCommand::WorkspaceCreate { name } => {
+                let name = name.trim();
+                if name.is_empty() {
+                    self.toast("Workspace name cannot be empty", "error");
+                } else {
+                    self.save_current_workspace();
+                    let id = self.next_workspace_id(name);
+                    let ws = WorkspaceSession {
+                        id: id.clone(),
+                        name: name.to_string(),
+                        tabs: Vec::new(),
+                        groups: Vec::new(),
+                        active_index: None,
+                    };
+                    self.storage.save_workspace(&ws);
+                    self.storage.flush();
+                    self.model.tabs.clear();
+                    self.model.groups.clear();
+                    self.model.active = None;
+                    self.model.set_workspace(&id);
+                    self.mark_state();
+                    self.toast(&format!("Workspace '{name}' created"), "info");
+                }
+            }
+            UiCommand::WorkspaceSwitch { id } => {
+                self.save_current_workspace();
+                if let Some(ws) = self.storage.load_workspace(&id) {
+                    self.model.tabs.clear();
+                    self.model.groups.clear();
+                    self.model.active = None;
+                    self.restore_workspace(&ws);
+                    self.mark_state();
+                } else {
+                    self.toast("Workspace not found", "error");
+                }
+            }
+            UiCommand::WorkspaceList => {
+                let workspaces: Vec<Value> = self.storage
+                    .workspaces()
+                    .iter()
+                    .map(|ws| json!({ "id": ws.id, "name": ws.name }))
+                    .collect();
+                self.send(json!({ "type": "workspaces", "workspaces": workspaces }));
             }
         }
     }
