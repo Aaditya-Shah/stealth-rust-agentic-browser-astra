@@ -2934,20 +2934,21 @@ function pagePrivacy(el) {
 
 /* -------------------------------------------------------- money saved */
 function pageMoneySaved(el) {
-  /** Estimate: one blocked tracker is worth roughly half a cent of data + time, not a real transaction. */
-  const usdPerTracker = 0.005;
   el.innerHTML = `<div class="ip"><div class="ip-wrap">${pageHeader('coin', GRAD.green, 'Money saved', '<span class="js-sub">Loading…</span>')}
     <div class="card rows js-total"></div>
     <h4>Trackers blocked by site</h4>
     <div class="js-sites"></div></div></div>`;
   const draw = (d) => {
     d = d || {};
-    const sites = Array.isArray(d.perSite) ? d.perSite : (Array.isArray(d.sites) ? d.sites : []);
+    // Contract: { totalBlocked, totalUsd, usdPerTracker, sites: [{ site, count, usd }] }
+    const sites = Array.isArray(d.sites) ? d.sites : (Array.isArray(d.perSite) ? d.perSite : []);
+    const rate = d.usdPerTracker != null ? Number(d.usdPerTracker) : 0.0004098;
     const total = d.totalUsd != null ? d.totalUsd : sites.reduce((t, s) => t + Number(s.usd || 0), 0);
-    const count = sites.reduce((t, s) => t + Number(s.count || 0), 0);
+    const count = d.totalBlocked != null ? d.totalBlocked : sites.reduce((t, s) => t + Number(s.count || 0), 0);
+    const per1000 = (rate * 1000).toFixed(2);
     $('.js-sub', el).textContent = `≈ $${total.toFixed(2)} saved · ${fmtNum(count)} tracker${count === 1 ? '' : 's'} blocked`;
     $('.js-total', el).innerHTML =
-      row('Money saved', `Estimate — ${fmtNum(count)} blocked trackers × ≈ $${usdPerTracker.toFixed(3)} each, not real transactions.`, `<b class="pa-stat">${fmtMoney(total)}</b>`) +
+      row('Money saved', `Estimate — blocked trackers × ≈ $${rate.toFixed(6)} each (≈ $${per1000} per 1,000), not real transactions.`, `<b class="pa-stat">${fmtMoney(total)}</b>`) +
       row('Trackers blocked', 'Total trackers Aster has stopped across all sites.', `<b class="pa-stat">${fmtNum(count)}</b>`);
     const box = $('.js-sites', el);
     if (!sites.length) {
@@ -3252,15 +3253,16 @@ function installMock() {
               ],
             }); break;
             case 'MoneySavedReport': {
-              const usdPerTracker = 0.005;
+              const usdPerTracker = 55_000 / (1024 * 1024 * 1024) * 8;
               const msSites = [
                 { site: 'doubleclick.net', count: 3182 }, { site: 'google-analytics.com', count: 2641 }, { site: 'facebook.net', count: 1894 },
                 { site: 'scorecardresearch.com', count: 1120 }, { site: 'adnxs.com', count: 806 }, { site: 'amazon-adsystem.com', count: 548 },
                 { site: 'criteo.com', count: 402 }, { site: 'hotjar.com', count: 231 }, { site: 'taboola.com', count: 149 },
               ];
-              const perSite = msSites.map((s) => ({ ...s, usd: Math.round(s.count * usdPerTracker * 100) / 100 }));
-              const totalUsd = Math.round(perSite.reduce((t, s) => t + s.usd, 0) * 100) / 100;
-              reply(m.reqId, { totalUsd, perSite }); break;
+              const sites = msSites.map((s) => ({ ...s, usd: Math.round(s.count * usdPerTracker * 100) / 100 }));
+              const totalBlocked = msSites.reduce((t, s) => t + s.count, 0);
+              const totalUsd = Math.round(totalBlocked * usdPerTracker * 100) / 100;
+              reply(m.reqId, { type: 'moneySavedReport', totalBlocked, totalUsd, usdPerTracker, sites }); break;
             }
             case 'scan': {
               if (!m.authorized) { out({ type: 'response', reqId: m.reqId, ok: false, data: null, error: 'You must confirm you are authorized to test this target.' }); break; }
