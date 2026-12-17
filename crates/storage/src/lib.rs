@@ -2803,4 +2803,54 @@ mod tests {
         assert_eq!(weeks[0].seconds_saved, 100);
         assert_eq!(weeks[0].bytes_saved, 1000);
     }
+
+    #[test]
+    fn money_saved_accumulates_per_site() {
+        let (_dir, mut st) = open_tmp();
+        assert_eq!(st.money_saved_total(), 0.0);
+        assert!(st.money_saved_by_site().is_empty());
+
+        st.add_blocked("example.com", 3);
+        st.add_blocked("example.com", 2);
+        st.add_blocked("other.org", 5);
+        assert!(st.is_dirty());
+
+        // Total: (3+2+5) * USD_PER_TRACKER
+        let expected_total = 10u64 as f64 * USD_PER_TRACKER;
+        assert!((st.money_saved_total() - expected_total).abs() < f64::EPSILON);
+
+        // Per-site sorted by count descending: other.org (5) first, example.com (5) second.
+        let sites = st.money_saved_by_site();
+        assert_eq!(sites.len(), 2);
+        assert_eq!(sites[0].site, "other.org");
+        assert_eq!(sites[0].count, 5);
+        assert!((sites[0].usd - 5u64 as f64 * USD_PER_TRACKER).abs() < f64::EPSILON);
+        assert_eq!(sites[1].site, "example.com");
+        assert_eq!(sites[1].count, 5);
+    }
+
+    #[test]
+    fn money_saved_roundtrips_to_disk() {
+        let dir = TempDir::new().unwrap();
+        {
+            let mut st = Storage::open(dir.path().to_path_buf());
+            st.add_blocked("a.com", 7);
+            st.add_blocked("b.com", 2);
+            st.flush();
+            assert!(!st.is_dirty());
+        }
+        let st = reopen(&dir);
+        let sites = st.money_saved_by_site();
+        assert_eq!(sites.len(), 2);
+        assert_eq!(sites[0].site, "a.com");
+        assert_eq!(sites[0].count, 7);
+        assert_eq!(sites[1].site, "b.com");
+        assert_eq!(sites[1].count, 2);
+        let expected_total = 9u64 as f64 * USD_PER_TRACKER;
+        assert!((st.money_saved_total() - expected_total).abs() < f64::EPSILON);
+
+        // camelCase on disk
+        let raw = fs::read_to_string(dir.path().join("money_saved.json")).unwrap();
+        assert!(raw.contains("a.com") && raw.contains("b.com"));
+    }
 }

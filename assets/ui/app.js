@@ -176,6 +176,8 @@ function highlight(text, q) {
 /* ================================================================ state */
 const S = {
   state: { tabs: [], groups: [], activeId: null, focusMode: false, isMaximized: false, platform: 'windows', memory: { awakeTabs: 0, sleepingTabs: 0 } },
+  workspaces: [],       // { id, name }[] — synced from app state (session persistence per workspace)
+  activeWorkspaceId: null,
   settings: null,
   tabsById: new Map(),
   groupsById: new Map(),
@@ -620,6 +622,14 @@ function renderChrome() {
   $('#st-blocked').textContent = fmtCompact(blocked);
   const dlBusy = Array.from(S.downloads.values()).some((d) => d.state === 'in_progress');
   $('#btn-downloads').classList.toggle('active', dlBusy);
+  // workspace switcher label
+  const wsBtn = $('#btn-workspace');
+  if (wsBtn) {
+    const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId);
+    const name = (ws && ws.name) || (S.activeWorkspaceId ? String(S.activeWorkspaceId) : 'Default');
+    $('.ws-name', wsBtn).textContent = name;
+    wsBtn.title = name ? 'Workspaces — ' + name : 'Workspaces';
+  }
   renderCover();
 }
 
@@ -630,6 +640,8 @@ function applyState(st) {
   S.state = Object.assign(S.state, st);
   S.tabsById = new Map(S.state.tabs.map((t) => [t.id, t]));
   S.groupsById = new Map((S.state.groups || []).map((g) => [g.id, g]));
+  if (st.workspaces) S.workspaces = st.workspaces.slice();
+  if (st.activeWorkspaceId != null) S.activeWorkspaceId = st.activeWorkspaceId;
   if (!!st.focusMode !== !!prevFocus || app.classList.contains('focus') !== !!st.focusMode) applyFocusMode(!!st.focusMode);
   renderTabs();
   renderChrome();
@@ -1087,6 +1099,7 @@ const ACT_HANDLERS = {
   addressPalette: () => focusAddress(),
   shieldMenu: (el) => shieldMenu(el),
   moreMenu: (el) => moreMenu(el),
+  workspaceMenu: (el) => workspaceMenu(el),
   findNext: () => Find.run(true),
   findPrev: () => Find.run(false),
   findClose: () => Find.close(),
